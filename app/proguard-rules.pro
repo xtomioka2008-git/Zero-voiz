@@ -1,0 +1,3 @@
+-keep class com.ffvoice.local.Injector { *; }
+-keep class com.ffvoice.local.ShellUserService { *; }
+-keep class com.ffvoice.local.IShellService** { *; }

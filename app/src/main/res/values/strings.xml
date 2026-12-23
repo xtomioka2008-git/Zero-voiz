@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FF VOICE LOCAL</string>
+    <string name="app_subtitle">১০০% অফলাইন • কোনো AI বা লগইন নেই</string>
+    <string name="notif_channel_name">ওভারলে সার্ভিস</string>
+    <string name="notif_title">FF VOICE LOCAL চালু আছে</string>
+    <string name="notif_text">ভয়েস প্যানেল খুলতে বাবলে ট্যাপ করুন</string>
+    <string name="notif_stop">বন্ধ করুন</string>
+    <string name="notif_toggle">প্যানেল</string>
+</resources>
