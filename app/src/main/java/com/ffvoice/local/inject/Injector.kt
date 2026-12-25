@@ -46,9 +46,9 @@ object Injector {
 
             fakeShellIdentity(context)
 
-            val track = setupAudioPolicyTrack(context)
+            val (track, failSummary) = setupAudioPolicyTrack(context)
             if (track == null) {
-                writeStatus("ERROR: কোনো অডিও ফরম্যাটেই AudioPolicy চালু হয়নি")
+                writeStatus("ERROR: কোনো অডিও ফরম্যাটেই AudioPolicy চালু হয়নি\n$failSummary")
                 return
             }
 
@@ -91,7 +91,7 @@ object Injector {
         }
     }
 
-    private fun setupAudioPolicyTrack(context: Context): AudioTrack? {
+    private fun setupAudioPolicyTrack(context: Context): Pair<AudioTrack?, String> {
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val ruleCls = Class.forName("android.media.audiopolicy.AudioMixingRule")
         val ruleBuilderCls = Class.forName("android.media.audiopolicy.AudioMixingRule\$Builder")
@@ -102,33 +102,50 @@ object Injector {
 
         val ruleBuilder = ruleBuilderCls.getConstructor().newInstance()
         runCatching {
-            // MIX_ROLE_INJECTOR = 1 (target capture)
+            // MIX_ROLE_INJECTOR = 1 (inject audio into capture streams)
             ruleBuilderCls.getMethod("setTargetMixRole", Int::class.javaPrimitiveType)
                 .invoke(ruleBuilder, 1)
-        }
+        }.onFailure { log("setTargetMixRole skip: ${unwrap(it)}") }
+
         val capturePresetRule = ruleCls.getField("RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET").getInt(null)
         val addMixRule = runCatching {
             ruleBuilderCls.getMethod("addMixRule", Int::class.javaPrimitiveType, Any::class.java)
         }.getOrNull()
-
-        val attrBuilder = AudioAttributes.Builder()
-        AudioAttributes.Builder::class.java
-            .getMethod("setCapturePreset", Int::class.javaPrimitiveType)
-            .invoke(attrBuilder, android.media.MediaRecorder.AudioSource.MIC)
-        val micAttr = attrBuilder.build()
-        if (addMixRule != null) {
-            addMixRule.invoke(ruleBuilder, capturePresetRule, micAttr)
-        } else {
+        val addRuleFallback = runCatching {
             ruleBuilderCls.getMethod("addRule", AudioAttributes::class.java, Int::class.javaPrimitiveType)
-                .invoke(ruleBuilder, micAttr, capturePresetRule)
+        }.getOrNull()
+        val setCapturePreset = AudioAttributes.Builder::class.java
+            .getMethod("setCapturePreset", Int::class.javaPrimitiveType)
+
+        // Cover all common game/VoIP capture presets (MIC, VOICE_COMMUNICATION, etc.)
+        val presets = intArrayOf(
+            android.media.MediaRecorder.AudioSource.MIC,                 // 1
+            android.media.MediaRecorder.AudioSource.CAMCORDER,           // 5
+            android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION,   // 6
+            android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION, // 7
+            android.media.MediaRecorder.AudioSource.UNPROCESSED          // 9
+        )
+        for (preset in presets) {
+            runCatching {
+                val attrBuilder = AudioAttributes.Builder()
+                setCapturePreset.invoke(attrBuilder, preset)
+                val attr = attrBuilder.build()
+                if (addMixRule != null) {
+                    addMixRule.invoke(ruleBuilder, capturePresetRule, attr)
+                } else {
+                    addRuleFallback?.invoke(ruleBuilder, attr, capturePresetRule)
+                }
+            }.onFailure { log("preset $preset skip: ${unwrap(it)}") }
         }
         val rule = ruleBuilderCls.getMethod("build").invoke(ruleBuilder)
-        log("rule ok")
+        log("rule ok (presets=${presets.size})")
 
-        val routeFlag = mixCls.getField("ROUTE_FLAG_LOOP_BACK").getInt(null) or
-            mixCls.getField("ROUTE_FLAG_RENDER").getInt(null)
+        val loopbackFlag = mixCls.getField("ROUTE_FLAG_LOOP_BACK").getInt(null) // 2
+        val renderFlag = mixCls.getField("ROUTE_FLAG_RENDER").getInt(null)     // 1
+        val flagOptions = intArrayOf(loopbackFlag, loopbackFlag or renderFlag)
+        log("device=${Build.MODEL} api=${Build.VERSION.SDK_INT}")
 
-        val candidates = listOf(
+        val formats = listOf(
             48000 to AudioFormat.CHANNEL_OUT_MONO,
             48000 to AudioFormat.CHANNEL_OUT_STEREO,
             44100 to AudioFormat.CHANNEL_OUT_MONO,
@@ -140,47 +157,60 @@ object Injector {
             AudioManager::class.java.getMethod("unregisterAudioPolicy", policyCls)
         }.getOrNull()
         val createTrackMethod = policyCls.getMethod("createAudioTrackSource", mixCls)
+        val errors = mutableListOf<String>()
 
-        for ((rate, chMask) in candidates) {
-            val chLabel = if (chMask == AudioFormat.CHANNEL_OUT_STEREO) 2 else 1
-            var policy: Any? = null
-            try {
-                val fmt = AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(rate)
-                    .setChannelMask(chMask)
-                    .build()
+        for (routeFlag in flagOptions) {
+            val flagName = if (routeFlag == loopbackFlag) "LB" else "LB+R"
+            for ((rate, chMask) in formats) {
+                val chLabel = if (chMask == AudioFormat.CHANNEL_OUT_STEREO) 2 else 1
+                val tag = "$rate/${chLabel}ch/$flagName"
+                var policy: Any? = null
+                try {
+                    val fmt = AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(rate)
+                        .setChannelMask(chMask)
+                        .build()
 
-                val mixBuilder = mixBuilderCls.getConstructor(ruleCls).newInstance(rule)
-                mixBuilderCls.getMethod("setFormat", AudioFormat::class.java).invoke(mixBuilder, fmt)
-                mixBuilderCls.getMethod("setRouteFlags", Int::class.javaPrimitiveType).invoke(mixBuilder, routeFlag)
-                val mix = mixBuilderCls.getMethod("build").invoke(mixBuilder)
+                    val mixBuilder = mixBuilderCls.getConstructor(ruleCls).newInstance(rule)
+                    mixBuilderCls.getMethod("setFormat", AudioFormat::class.java).invoke(mixBuilder, fmt)
+                    mixBuilderCls.getMethod("setRouteFlags", Int::class.javaPrimitiveType).invoke(mixBuilder, routeFlag)
+                    val mix = mixBuilderCls.getMethod("build").invoke(mixBuilder)
 
-                val policyBuilder = policyBuilderCls.getConstructor(Context::class.java).newInstance(context)
-                policyBuilderCls.getMethod("setLooper", Looper::class.java).invoke(policyBuilder, Looper.getMainLooper())
-                policyBuilderCls.getMethod("addMix", mixCls).invoke(policyBuilder, mix)
-                policy = policyBuilderCls.getMethod("build").invoke(policyBuilder)
+                    val policyBuilder = policyBuilderCls.getConstructor(Context::class.java).newInstance(context)
+                    policyBuilderCls.getMethod("setLooper", Looper::class.java).invoke(policyBuilder, Looper.getMainLooper())
+                    policyBuilderCls.getMethod("addMix", mixCls).invoke(policyBuilder, mix)
+                    policy = policyBuilderCls.getMethod("build").invoke(policyBuilder)
 
-                val res = registerMethod.invoke(audioManager, policy) as Int
-                log("registerAudioPolicy [$rate/${chLabel}ch] = $res")
-                if (res != 0) continue
+                    val res = registerMethod.invoke(audioManager, policy) as Int
+                    log("registerAudioPolicy [$tag] = $res")
+                    if (res != 0) {
+                        errors.add("$tag: reg=$res")
+                        continue
+                    }
 
-                val track = createTrackMethod.invoke(policy, mix) as? AudioTrack
-                if (track != null && track.state == AudioTrack.STATE_INITIALIZED) {
-                    outRate = rate
-                    outCh = chLabel
-                    log("track ok [$rate/${chLabel}ch]")
-                    return track
-                } else {
-                    log("track uninit [$rate/${chLabel}ch]")
-                    runCatching { unregisterMethod?.invoke(audioManager, policy) }
+                    val track = createTrackMethod.invoke(policy, mix) as? AudioTrack
+                    if (track != null && track.state == AudioTrack.STATE_INITIALIZED) {
+                        outRate = rate
+                        outCh = chLabel
+                        log("track ok [$tag]")
+                        return track to ""
+                    } else {
+                        val st = track?.state
+                        log("track uninit [$tag] state=$st")
+                        errors.add("$tag: state=$st")
+                        runCatching { track?.release() }
+                        runCatching { unregisterMethod?.invoke(audioManager, policy) }
+                    }
+                } catch (t: Throwable) {
+                    val err = unwrap(t)
+                    log("fail [$tag]: $err")
+                    errors.add("$tag: $err")
+                    if (policy != null) runCatching { unregisterMethod?.invoke(audioManager, policy) }
                 }
-            } catch (t: Throwable) {
-                log("fail [$rate/${chLabel}ch]: ${unwrap(t)}")
-                if (policy != null) runCatching { unregisterMethod?.invoke(audioManager, policy) }
             }
         }
-        return null
+        return null to errors.take(4).joinToString("\n")
     }
 
     private fun commandLoop(track: AudioTrack, token: String) {
