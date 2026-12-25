@@ -1,17 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg_dark">#0D1117</color>
-    <color name="surface">#161B22</color>
-    <color name="surface_elevated">#1F2630</color>
-    <color name="border">#30363D</color>
-    <color name="accent">#FF6B35</color>
-    <color name="accent_soft">#33FF6B35</color>
-    <color name="green">#2ECC71</color>
-    <color name="green_soft">#222ECC71</color>
-    <color name="yellow">#F1C40F</color>
-    <color name="red">#E74C3C</color>
-    <color name="blue">#3B82F6</color>
-    <color name="text_primary">#F0F6FC</color>
-    <color name="text_secondary">#9AA5B4</color>
-    <color name="text_muted">#6E7681</color>
+    <color name="bg_dark">#090B12</color>
+    <color name="bg_mid">#0E1220</color>
+    <color name="surface">#131826</color>
+    <color name="surface_elevated">#1B2235</color>
+    <color name="border">#252F4A</color>
+    <color name="border_bright">#374569</color>
+    <color name="accent">#FF5E3A</color>
+    <color name="accent_end">#FF2E63</color>
+    <color name="cyan">#00C6FF</color>
+    <color name="blue">#2563EB</color>
+    <color name="green">#10B981</color>
+    <color name="green_soft">#2210B981</color>
+    <color name="yellow">#F59E0B</color>
+    <color name="red">#EF4444</color>
+    <color name="text_primary">#F8FAFC</color>
+    <color name="text_secondary">#94A3B8</color>
+    <color name="text_muted">#64748B</color>
 </resources>

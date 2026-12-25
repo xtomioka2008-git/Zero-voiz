@@ -4,29 +4,121 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import com.ffvoice.local.data.VoiceStore
 import com.ffvoice.local.inject.InjectorManager
 import com.ffvoice.local.model.VoiceClip
 import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 /**
- * Handles both:
- * 1) Non-root speaker playback via AudioTrack (with optional software gain boost)
- * 2) Forwarding clips to InjectorManager when Root / Shizuku injection is active
+ * Handles both speaker playback and Root/Shizuku mic injection,
+ * plus live elapsed/total progress ticks for dynamic bottom player bars.
  */
 object AudioPlayer {
+
+    data class PlaybackState(
+        val clip: VoiceClip?,
+        val isPlaying: Boolean,
+        val isInjected: Boolean,
+        val elapsedMs: Long,
+        val totalMs: Long
+    )
+
+    fun interface PlaybackListener {
+        fun onPlaybackState(state: PlaybackState)
+    }
 
     private const val PREFS = "ffvoice_prefs"
     private const val KEY_GAIN = "gain_percent"
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val listeners = CopyOnWriteArraySet<PlaybackListener>()
+
     private val isPlaying = AtomicBoolean(false)
     private val cancelRequested = AtomicBoolean(false)
     @Volatile private var activeTrack: AudioTrack? = null
-    @Volatile private var activeClipId: String? = null
+    @Volatile private var activeClip: VoiceClip? = null
+    @Volatile private var activeInjected: Boolean = false
+    @Volatile private var startedAtElapsed: Long = 0L
+    @Volatile private var playSessionId: Int = 0
+
+    private val tickerRunnable = object : Runnable {
+        override fun run() {
+            val clip = activeClip
+            if (!isPlaying.get() || clip == null) return
+            val elapsed = (SystemClock.elapsedRealtime() - startedAtElapsed).coerceAtLeast(0L)
+            val total = clip.durationMs.coerceAtLeast(1L)
+            if (activeInjected && elapsed >= total) {
+                finishPlayback()
+                return
+            }
+            dispatchState(
+                PlaybackState(
+                    clip = clip,
+                    isPlaying = true,
+                    isInjected = activeInjected,
+                    elapsedMs = elapsed.coerceAtMost(total),
+                    totalMs = total
+                )
+            )
+            mainHandler.postDelayed(this, 100L)
+        }
+    }
+
+    fun addListener(listener: PlaybackListener) {
+        listeners.add(listener)
+        listener.onPlaybackState(currentState())
+    }
+
+    fun removeListener(listener: PlaybackListener) {
+        listeners.remove(listener)
+    }
+
+    fun currentState(): PlaybackState {
+        val clip = activeClip
+        val playing = isPlaying.get() && clip != null
+        val elapsed = if (playing) {
+            (SystemClock.elapsedRealtime() - startedAtElapsed).coerceIn(0L, clip!!.durationMs.coerceAtLeast(1L))
+        } else 0L
+        return PlaybackState(
+            clip = if (playing) clip else null,
+            isPlaying = playing,
+            isInjected = activeInjected,
+            elapsedMs = elapsed,
+            totalMs = clip?.durationMs ?: 0L
+        )
+    }
+
+    private fun dispatchState(state: PlaybackState) {
+        mainHandler.post {
+            listeners.forEach { it.onPlaybackState(state) }
+        }
+    }
+
+    private fun startTicker() {
+        mainHandler.removeCallbacks(tickerRunnable)
+        mainHandler.post(tickerRunnable)
+    }
+
+    private fun stopTicker() {
+        mainHandler.removeCallbacks(tickerRunnable)
+    }
+
+    private fun finishPlayback(session: Int = playSessionId) {
+        if (session != playSessionId) return
+        stopTicker()
+        activeClip = null
+        activeInjected = false
+        isPlaying.set(false)
+        dispatchState(PlaybackState(null, isPlaying = false, isInjected = false, elapsedMs = 0L, totalMs = 0L))
+    }
 
     fun getGainPercent(context: Context): Int =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_GAIN, 100)
@@ -39,19 +131,23 @@ object AudioPlayer {
             .apply()
     }
 
-    fun playingClipId(): String? = if (isPlaying.get()) activeClipId else null
+    fun playingClipId(): String? = if (isPlaying.get()) activeClip?.id else null
 
     fun stop(context: Context) {
+        playSessionId++
         cancelRequested.set(true)
+        stopTicker()
         runCatching {
             activeTrack?.pause()
             activeTrack?.flush()
             activeTrack?.release()
         }
         activeTrack = null
-        activeClipId = null
+        activeClip = null
+        activeInjected = false
         isPlaying.set(false)
         InjectorManager.sendStop(context)
+        dispatchState(PlaybackState(null, isPlaying = false, isInjected = false, elapsedMs = 0L, totalMs = 0L))
     }
 
     fun play(
@@ -66,19 +162,36 @@ object AudioPlayer {
             return
         }
 
+        // Stop any previous playback first without flashing duplicate injector stops if needed
+        cancelRequested.set(true)
+        runCatching {
+            activeTrack?.pause()
+            activeTrack?.flush()
+            activeTrack?.release()
+        }
+        activeTrack = null
+        val mySession = ++playSessionId
+
         // If Root/Shizuku mic injector is running, send command to injector daemon
         if (InjectorManager.isRunning(context)) {
             val gain = getGainPercent(context)
             InjectorManager.sendPlay(context, pcmFile.absolutePath, clip.sampleRate, clip.channels, gain)
+            activeClip = clip
+            activeInjected = true
+            startedAtElapsed = SystemClock.elapsedRealtime()
+            isPlaying.set(true)
+            startTicker()
             onStateChanged?.invoke(true, "মাইকে প্লে হচ্ছে: ${clip.name}")
             return
         }
 
-        // Otherwise play via speaker (Non-Root mode)
-        stop(context)
+        // Non-root speaker playback
         cancelRequested.set(false)
+        activeClip = clip
+        activeInjected = false
+        startedAtElapsed = SystemClock.elapsedRealtime()
         isPlaying.set(true)
-        activeClipId = clip.id
+        startTicker()
         onStateChanged?.invoke(true, "স্পিকারে প্লে হচ্ছে: ${clip.name}")
 
         val gainFactor = getGainPercent(context) / 100f
@@ -115,12 +228,16 @@ object AudioPlayer {
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .build()
 
+                if (mySession != playSessionId) {
+                    track.release()
+                    return@thread
+                }
                 activeTrack = track
                 track.play()
 
                 val buf = ByteArray(minBuf)
                 FileInputStream(pcmFile).use { fis ->
-                    while (!cancelRequested.get()) {
+                    while (!cancelRequested.get() && mySession == playSessionId) {
                         val read = fis.read(buf)
                         if (read <= 0) break
                         val outBytes = if (gainFactor != 1.0f) {
@@ -132,15 +249,14 @@ object AudioPlayer {
                     }
                 }
             } catch (_: Throwable) {
-                // Ignore cancellation / release exceptions
+                // Ignore cancellation / release errors
             } finally {
                 runCatching {
                     track?.stop()
                     track?.release()
                 }
                 if (activeTrack === track) activeTrack = null
-                activeClipId = null
-                isPlaying.set(false)
+                finishPlayback(mySession)
                 onStateChanged?.invoke(false, null)
             }
         }

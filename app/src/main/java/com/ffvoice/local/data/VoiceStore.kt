@@ -1,6 +1,8 @@
 package com.ffvoice.local.data
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -20,16 +22,16 @@ import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 /**
- * Local voice library storage.
- * All audio clips are decoded to 16-bit signed PCM (little-endian) so both
- * speaker playback and Root/Shizuku AudioPolicy injection can play them with
- * minimal latency. Future remote sync / admin panel features can wrap this class.
+ * Local voice library storage (audio PCM + optional custom cover photos).
  */
 class VoiceStore(private val context: Context) : VoiceRepository {
 
     val voicesDir: File = File(context.filesDir, "voices").apply { mkdirs() }
+    val coversDir: File = File(voicesDir, "covers").apply { mkdirs() }
     private val manifestFile: File = File(voicesDir, "manifest.json")
 
     @Synchronized
@@ -56,6 +58,75 @@ class VoiceStore(private val context: Context) : VoiceRepository {
 
     fun pcmFileFor(clip: VoiceClip): File = File(voicesDir, clip.pcmFileName)
 
+    fun coverFileFor(clip: VoiceClip): File? {
+        val name = clip.coverFileName?.takeIf { it.isNotBlank() } ?: return null
+        val f = File(coversDir, File(name).name)
+        return if (f.exists()) f else null
+    }
+
+    fun loadCoverBitmap(clip: VoiceClip): Bitmap? {
+        val f = coverFileFor(clip) ?: return null
+        return runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull()
+    }
+
+    @Synchronized
+    fun setCoverImage(id: String, imageUri: Uri): Boolean {
+        val current = list().toMutableList()
+        val idx = current.indexOfFirst { it.id == id }
+        if (idx < 0) return false
+        val old = current[idx]
+        val coverName = saveScaledCover(id, imageUri)
+        if (!old.coverFileName.isNullOrBlank() && old.coverFileName != coverName) {
+            runCatching { File(coversDir, File(old.coverFileName).name).delete() }
+        }
+        current[idx] = old.copy(coverFileName = coverName)
+        saveList(current)
+        return true
+    }
+
+    @Synchronized
+    fun removeCoverImage(id: String): Boolean {
+        val current = list().toMutableList()
+        val idx = current.indexOfFirst { it.id == id }
+        if (idx < 0) return false
+        val old = current[idx]
+        if (!old.coverFileName.isNullOrBlank()) {
+            runCatching { File(coversDir, File(old.coverFileName).name).delete() }
+        }
+        current[idx] = old.copy(coverFileName = null)
+        saveList(current)
+        return true
+    }
+
+    private fun saveScaledCover(clipId: String, uri: Uri): String {
+        val raw = context.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it)
+        } ?: throw IllegalStateException("ছবিটি পড়া যায়নি")
+
+        val maxDim = 512f
+        val largest = max(raw.width, raw.height).toFloat()
+        val scaled = if (largest > maxDim) {
+            val ratio = maxDim / largest
+            Bitmap.createScaledBitmap(
+                raw,
+                (raw.width * ratio).roundToInt().coerceAtLeast(1),
+                (raw.height * ratio).roundToInt().coerceAtLeast(1),
+                true
+            )
+        } else {
+            raw
+        }
+
+        val name = "cover_${clipId}_${System.currentTimeMillis() % 10000}.jpg"
+        val out = File(coversDir, name)
+        FileOutputStream(out).use { fos ->
+            scaled.compress(Bitmap.CompressFormat.JPEG, 85, fos)
+        }
+        if (scaled !== raw) raw.recycle()
+        scaled.recycle()
+        return name
+    }
+
     @Synchronized
     override fun rename(id: String, newName: String, newCategory: String?): Boolean {
         val cleanName = newName.trim()
@@ -79,13 +150,21 @@ class VoiceStore(private val context: Context) : VoiceRepository {
         if (idx < 0) return false
         val removed = current.removeAt(idx)
         runCatching { pcmFileFor(removed).delete() }
+        if (!removed.coverFileName.isNullOrBlank()) {
+            runCatching { File(coversDir, File(removed.coverFileName).name).delete() }
+        }
         saveList(current)
         return true
     }
 
     @Synchronized
     fun clearAll() {
-        list().forEach { runCatching { pcmFileFor(it).delete() } }
+        list().forEach {
+            runCatching { pcmFileFor(it).delete() }
+            if (!it.coverFileName.isNullOrBlank()) {
+                runCatching { File(coversDir, File(it.coverFileName).name).delete() }
+            }
+        }
         saveList(emptyList())
     }
 
@@ -102,10 +181,12 @@ class VoiceStore(private val context: Context) : VoiceRepository {
         return "ভয়েস ক্লিপ"
     }
 
-    /**
-     * Decodes any Android-supported audio or video file into raw 16-bit PCM.
-     */
-    fun importMedia(uri: Uri, customName: String?, category: String = "সাধারণ"): VoiceClip {
+    fun importMedia(
+        uri: Uri,
+        customName: String?,
+        category: String = "সাধারণ",
+        coverUri: Uri? = null
+    ): VoiceClip {
         val id = UUID.randomUUID().toString().replace("-", "").take(12)
         val pcmName = "clip_$id.pcm"
         val outFile = File(voicesDir, pcmName)
@@ -205,7 +286,13 @@ class VoiceStore(private val context: Context) : VoiceRepository {
                 throw IllegalStateException("অডিও ডিকোড করা যায়নি (ফাঁকা ফাইল)")
             }
 
-            val bytesPerSecond = sampleRate * 2L // mono 16-bit PCM
+            val savedCover = if (coverUri != null) {
+                runCatching { saveScaledCover(id, coverUri) }.getOrNull()
+            } else {
+                null
+            }
+
+            val bytesPerSecond = sampleRate * 2L
             val durationMs = (totalBytes * 1000L) / bytesPerSecond.coerceAtLeast(1L)
             val clip = VoiceClip(
                 id = id,
@@ -214,7 +301,8 @@ class VoiceStore(private val context: Context) : VoiceRepository {
                 pcmFileName = pcmName,
                 sampleRate = sampleRate,
                 channels = 1,
-                durationMs = durationMs
+                durationMs = durationMs,
+                coverFileName = savedCover
             )
             synchronized(this) {
                 val updated = list().toMutableList().apply { add(0, clip) }
@@ -249,9 +337,6 @@ class VoiceStore(private val context: Context) : VoiceRepository {
         return output
     }
 
-    /**
-     * Exports all clips as a portable ZIP backup (manifest.json + *.pcm).
-     */
     fun exportBackupZip(): File {
         val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
         val zipFile = File(exportDir, "ffvoice_backup_${System.currentTimeMillis()}.zip")
@@ -260,7 +345,7 @@ class VoiceStore(private val context: Context) : VoiceRepository {
         ZipOutputStream(BufferedOutputStream(FileOutputStream(zipFile))).use { zos ->
             val manifestObj = JSONObject().apply {
                 put("format", "ffvoice_local_backup")
-                put("version", 1)
+                put("version", 2)
                 put("clips", JSONArray().apply { clips.forEach { put(it.toJson()) } })
             }
             zos.putNextEntry(ZipEntry("manifest.json"))
@@ -274,17 +359,20 @@ class VoiceStore(private val context: Context) : VoiceRepository {
                     FileInputStream(f).use { it.copyTo(zos) }
                     zos.closeEntry()
                 }
+                val cf = coverFileFor(clip)
+                if (cf != null) {
+                    zos.putNextEntry(ZipEntry("covers/${cf.name}"))
+                    FileInputStream(cf).use { it.copyTo(zos) }
+                    zos.closeEntry()
+                }
             }
         }
         return zipFile
     }
 
-    /**
-     * Imports clips from a ZIP backup created by exportBackupZip().
-     * Returns the number of newly added clips.
-     */
     fun importBackupZip(uri: Uri): Int {
         val tempDir = File(context.cacheDir, "import_${System.currentTimeMillis()}").apply { mkdirs() }
+        val tempCovers = File(tempDir, "covers").apply { mkdirs() }
         try {
             val input = context.contentResolver.openInputStream(uri)
                 ?: throw IllegalStateException("ফাইল খোলা যায়নি")
@@ -293,9 +381,18 @@ class VoiceStore(private val context: Context) : VoiceRepository {
                     var entry = zis.nextEntry
                     while (entry != null) {
                         val safeName = File(entry.name).name
-                        if (!entry.isDirectory && (safeName == "manifest.json" || safeName.endsWith(".pcm"))) {
-                            val dest = File(tempDir, safeName)
-                            FileOutputStream(dest).use { out -> zis.copyTo(out) }
+                        if (!entry.isDirectory) {
+                            val dest = when {
+                                entry.name.startsWith("covers/") &&
+                                    (safeName.endsWith(".jpg") || safeName.endsWith(".png")) ->
+                                    File(tempCovers, safeName)
+                                safeName == "manifest.json" || safeName.endsWith(".pcm") ->
+                                    File(tempDir, safeName)
+                                else -> null
+                            }
+                            if (dest != null) {
+                                FileOutputStream(dest).use { out -> zis.copyTo(out) }
+                            }
                         }
                         zis.closeEntry()
                         entry = zis.nextEntry
@@ -321,7 +418,25 @@ class VoiceStore(private val context: Context) : VoiceRepository {
                     val newId = UUID.randomUUID().toString().replace("-", "").take(12)
                     val newFileName = "clip_$newId.pcm"
                     srcPcm.copyTo(File(voicesDir, newFileName), overwrite = true)
-                    current.add(0, clip.copy(id = newId, pcmFileName = newFileName))
+
+                    var newCoverName: String? = null
+                    if (!clip.coverFileName.isNullOrBlank()) {
+                        val srcCover = File(tempCovers, File(clip.coverFileName).name)
+                        if (srcCover.exists()) {
+                            val ext = srcCover.extension.ifBlank { "jpg" }
+                            newCoverName = "cover_${newId}.$ext"
+                            srcCover.copyTo(File(coversDir, newCoverName), overwrite = true)
+                        }
+                    }
+
+                    current.add(
+                        0,
+                        clip.copy(
+                            id = newId,
+                            pcmFileName = newFileName,
+                            coverFileName = newCoverName
+                        )
+                    )
                     added++
                 }
                 saveList(current)
