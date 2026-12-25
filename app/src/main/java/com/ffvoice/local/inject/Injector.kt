@@ -111,9 +111,11 @@ object Injector {
             ruleBuilderCls.getMethod("addMixRule", Int::class.javaPrimitiveType, Any::class.java)
         }.getOrNull()
 
-        val micAttr = AudioAttributes.Builder()
-            .setCapturePreset(android.media.MediaRecorder.AudioSource.MIC)
-            .build()
+        val attrBuilder = AudioAttributes.Builder()
+        AudioAttributes.Builder::class.java
+            .getMethod("setCapturePreset", Int::class.javaPrimitiveType)
+            .invoke(attrBuilder, android.media.MediaRecorder.AudioSource.MIC)
+        val micAttr = attrBuilder.build()
         if (addMixRule != null) {
             addMixRule.invoke(ruleBuilder, capturePresetRule, micAttr)
         } else {
