@@ -2,7 +2,6 @@ package com.ffvoice.local
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -35,6 +34,7 @@ import com.ffvoice.local.data.VoiceStore
 import com.ffvoice.local.i18n.Strings
 import com.ffvoice.local.inject.InjectorManager
 import com.ffvoice.local.model.VoiceClip
+import com.ffvoice.local.ui.Dialogs
 import com.ffvoice.local.ui.UiHelpers
 import rikka.shizuku.Shizuku
 import kotlin.concurrent.thread
@@ -848,54 +848,88 @@ class MainActivity : Activity() {
         val ovOn = OverlayService.isRunning
         val isBn = Strings.isBn(this)
 
-        val items = arrayOf(
-            if (injOn) tr("Stop Mic Injection", "মাইক ইনজেকশন বন্ধ করুন")
-            else tr("Start Mic Injection", "মাইক ইনজেকশন চালু করুন"),
-            if (ovOn) tr("Stop Floating Overlay", "ওভারলে বন্ধ করুন")
-            else tr("Start Floating Overlay", "ওভারলে চালু করুন"),
-            tr("Shizuku Permission", "Shizuku পারমিশন"),
-            tr("Root & Shizuku Diagnostics", "Root ও Shizuku ডায়াগনস্টিক"),
-            tr("Sound Gain (${AudioPlayer.getGainPercent(this)}%)", "সাউন্ড গেইন (${AudioPlayer.getGainPercent(this)}%)"),
-            tr("Import Backup (.zip)", "ব্যাকআপ ইমপোর্ট (.zip)"),
-            tr("Export Backup (.zip)", "ব্যাকআপ এক্সপোর্ট (.zip)"),
-            if (isBn) "Language: বাংলা → English" else "Language: English → বাংলা",
-            tr("Logout Key", "লগআউট")
+        val actions = listOf(
+            Dialogs.MenuAction(
+                iconRes = R.drawable.ic_mic,
+                label = if (injOn) tr("Stop Mic Injection", "মাইক ইনজেকশন বন্ধ করুন")
+                else tr("Start Mic Injection", "মাইক ইনজেকশন চালু করুন"),
+                badge = if (injOn) "ON" else "OFF",
+                primaryRed = injOn
+            ) { toggleInjector() },
+            Dialogs.MenuAction(
+                iconRes = R.drawable.ic_overlay,
+                label = if (ovOn) tr("Stop Floating Overlay", "ওভারলে বন্ধ করুন")
+                else tr("Start Floating Overlay", "ওভারলে চালু করুন"),
+                badge = if (ovOn) "ON" else "OFF",
+                primaryRed = ovOn
+            ) { toggleOverlay() },
+            Dialogs.MenuAction(
+                iconRes = R.drawable.ic_shield,
+                label = tr("Shizuku Permission", "Shizuku পারমিশন")
+            ) { handleShizukuCheck() },
+            Dialogs.MenuAction(
+                iconRes = R.drawable.ic_search,
+                label = tr("Root & Shizuku Diagnostics", "Root ও Shizuku ডায়াগনস্টিক")
+            ) { showDiagnostics() },
+            Dialogs.MenuAction(
+                iconRes = R.drawable.ic_play,
+                label = tr("Sound Gain Boost", "সাউন্ড গেইন বুস্ট"),
+                badge = "${AudioPlayer.getGainPercent(this)}%"
+            ) { showGainDialog() },
+            Dialogs.MenuAction(
+                iconRes = R.drawable.ic_upload,
+                label = tr("Import Backup", "ব্যাকআপ ইমপোর্ট"),
+                badge = ".ZIP"
+            ) { pickBackupZip() },
+            Dialogs.MenuAction(
+                iconRes = R.drawable.ic_download,
+                label = tr("Export Backup", "ব্যাকআপ এক্সপোর্ট"),
+                badge = ".ZIP"
+            ) { exportBackup() },
+            Dialogs.MenuAction(
+                iconRes = R.drawable.ic_shield,
+                label = tr("Check Update", "আপডেট চেক করুন"),
+                badge = "v${BuildConfig.VERSION_NAME}"
+            ) { checkForUpdateManual() },
+            Dialogs.MenuAction(
+                iconRes = R.drawable.ic_edit,
+                label = if (isBn) "Language: বাংলা → English" else "Language: English → বাংলা",
+                badge = if (isBn) "BN" else "EN"
+            ) {
+                Strings.toggleLang(this)
+                rebuildScreen()
+                OverlayService.sendAction(this, OverlayService.ACTION_REFRESH)
+            },
+            Dialogs.MenuAction(
+                iconRes = R.drawable.ic_back,
+                label = tr("Logout Key", "লগআউট"),
+                primaryRed = true
+            ) { logoutToLogin() }
         )
 
-        AlertDialog.Builder(this)
-            .setTitle(tr("Tomioka VOiz Menu", "Tomioka VOiz মেনু"))
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> toggleInjector()
-                    1 -> toggleOverlay()
-                    2 -> handleShizukuCheck()
-                    3 -> showDiagnostics()
-                    4 -> showGainDialog()
-                    5 -> pickBackupZip()
-                    6 -> exportBackup()
-                    7 -> {
-                        Strings.toggleLang(this)
-                        rebuildScreen()
-                        OverlayService.sendAction(this, OverlayService.ACTION_REFRESH)
-                    }
-                    8 -> logoutToLogin()
-                }
-            }
-            .show()
+        Dialogs.showMenuDialog(
+            context = this,
+            title = "Tomioka VOiz",
+            subtitle = "v${BuildConfig.VERSION_NAME} • ${tr("Settings & Tools", "সেটিংস ও টুলস")}",
+            items = actions,
+            closeLabel = tr("Close", "বন্ধ করুন")
+        )
     }
 
     private fun showGainDialog() {
         val current = AudioPlayer.getGainPercent(this)
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            val p = UiHelpers.dp(this@MainActivity, 20)
+            val p = UiHelpers.dp(this@MainActivity, 8)
             setPadding(p, p, p, p)
         }
         val label = TextView(this).apply {
             text = "${tr("Gain", "গেইন")}: $current%"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 0, 0, UiHelpers.dp(this@MainActivity, 10))
+            setTextColor(Color.parseColor("#FF6B81"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, UiHelpers.dp(this@MainActivity, 14))
         }
         val seek = SeekBar(this).apply {
             max = 225
@@ -915,53 +949,61 @@ class MainActivity : Activity() {
         wrap.addView(label)
         wrap.addView(seek)
 
-        AlertDialog.Builder(this)
-            .setTitle(tr("Sound Gain Boost", "সাউন্ড গেইন বুস্ট"))
-            .setView(wrap)
-            .setPositiveButton(tr("Done", "ঠিক আছে"), null)
-            .show()
+        Dialogs.showCustomDialog(
+            context = this,
+            title = tr("Sound Gain Boost", "সাউন্ড গেইন বুস্ট"),
+            subtitle = "25% – 250%",
+            contentView = wrap,
+            positiveLabel = tr("Done", "ঠিক আছে"),
+            iconRes = R.drawable.ic_play,
+            onPositive = {}
+        )
     }
 
     private fun showClipOptionsDialog(clip: VoiceClip) {
         val hasCover = !clip.coverFileName.isNullOrBlank()
-        val opts = if (hasCover) {
-            arrayOf(
-                tr("Change Cover Photo", "কভার ফটো পরিবর্তন করুন"),
-                tr("Remove Cover Photo", "কভার ফটো সরান"),
-                tr("Rename / Category", "নাম / ক্যাটাগরি এডিট করুন"),
-                tr("Delete Clip", "ক্লিপ মুছুন")
+        val actions = buildList {
+            add(
+                Dialogs.MenuAction(
+                    iconRes = R.drawable.ic_overlay,
+                    label = if (hasCover) tr("Change Cover Photo", "কভার ফটো পরিবর্তন")
+                    else tr("Add Cover Photo", "কভার ফটো যোগ করুন")
+                ) { pickCoverPhoto(clip.id) }
             )
-        } else {
-            arrayOf(
-                tr("Add Cover Photo", "কভার ফটো যোগ করুন"),
-                tr("Rename / Category", "নাম / ক্যাটাগরি এডিট করুন"),
-                tr("Delete Clip", "ক্লিপ মুছুন")
+            if (hasCover) {
+                add(
+                    Dialogs.MenuAction(
+                        iconRes = R.drawable.ic_stop,
+                        label = tr("Remove Cover Photo", "কভার ফটো সরান")
+                    ) {
+                        store.removeCoverImage(clip.id)
+                        renderGrid()
+                        OverlayService.sendAction(this@MainActivity, OverlayService.ACTION_REFRESH)
+                    }
+                )
+            }
+            add(
+                Dialogs.MenuAction(
+                    iconRes = R.drawable.ic_edit,
+                    label = tr("Rename / Category", "নাম / ক্যাটাগরি এডিট")
+                ) { showEditDialog(clip) }
+            )
+            add(
+                Dialogs.MenuAction(
+                    iconRes = R.drawable.ic_delete,
+                    label = tr("Delete Clip", "ক্লিপ মুছুন"),
+                    primaryRed = true
+                ) { showDeleteDialog(clip) }
             )
         }
 
-        AlertDialog.Builder(this)
-            .setTitle(clip.name)
-            .setItems(opts) { _, which ->
-                if (hasCover) {
-                    when (which) {
-                        0 -> pickCoverPhoto(clip.id)
-                        1 -> {
-                            store.removeCoverImage(clip.id)
-                            renderGrid()
-                            OverlayService.sendAction(this, OverlayService.ACTION_REFRESH)
-                        }
-                        2 -> showEditDialog(clip)
-                        3 -> showDeleteDialog(clip)
-                    }
-                } else {
-                    when (which) {
-                        0 -> pickCoverPhoto(clip.id)
-                        1 -> showEditDialog(clip)
-                        2 -> showDeleteDialog(clip)
-                    }
-                }
-            }
-            .show()
+        Dialogs.showMenuDialog(
+            context = this,
+            title = clip.name,
+            subtitle = "${clip.category} • ${UiHelpers.formatDuration(clip.durationMs)}",
+            items = actions,
+            closeLabel = tr("Cancel", "বাতিল")
+        )
     }
 
     private fun pickCoverPhoto(clipId: String) {
@@ -1018,28 +1060,28 @@ class MainActivity : Activity() {
     private fun handleShizukuCheck() {
         when {
             !InjectorManager.isShizukuInstalled(this) -> {
-                AlertDialog.Builder(this)
-                    .setTitle(tr("Shizuku Not Installed", "Shizuku ইনস্টল নেই"))
-                    .setMessage(
-                        tr(
-                            "Install Shizuku from Play Store or GitHub (RikkaApps/Shizuku) to run mic injection without root.",
-                            "রুট ছাড়া মাইক ইনজেকশন চালাতে Play Store বা GitHub (RikkaApps/Shizuku) থেকে Shizuku ইনস্টল করুন।"
-                        )
-                    )
-                    .setPositiveButton(tr("OK", "ঠিক আছে"), null)
-                    .show()
+                Dialogs.showInfoDialog(
+                    context = this,
+                    title = tr("Shizuku Not Installed", "Shizuku ইনস্টল নেই"),
+                    message = tr(
+                        "Install Shizuku from Play Store or GitHub (RikkaApps/Shizuku) to run mic injection without root.",
+                        "রুট ছাড়া মাইক ইনজেকশন চালাতে Play Store বা GitHub (RikkaApps/Shizuku) থেকে Shizuku ইনস্টল করুন।"
+                    ),
+                    positiveLabel = tr("OK", "ঠিক আছে"),
+                    iconRes = R.drawable.ic_shield
+                )
             }
             !InjectorManager.isShizukuRunning() -> {
-                AlertDialog.Builder(this)
-                    .setTitle(tr("Shizuku Not Running", "Shizuku চালু নেই"))
-                    .setMessage(
-                        tr(
-                            "Open Shizuku and tap Start, then try again.",
-                            "Shizuku অ্যাপ খুলে Start করুন, তারপর আবার চেষ্টা করুন।"
-                        )
-                    )
-                    .setPositiveButton(tr("OK", "ঠিক আছে"), null)
-                    .show()
+                Dialogs.showInfoDialog(
+                    context = this,
+                    title = tr("Shizuku Not Running", "Shizuku চালু নেই"),
+                    message = tr(
+                        "Open Shizuku and tap Start, then try again.",
+                        "Shizuku অ্যাপ খুলে Start করুন, তারপর আবার চেষ্টা করুন।"
+                    ),
+                    positiveLabel = tr("OK", "ঠিক আছে"),
+                    iconRes = R.drawable.ic_shield
+                )
             }
             InjectorManager.hasShizukuPermission() -> {
                 InjectorManager.bindShizukuService()
@@ -1055,11 +1097,51 @@ class MainActivity : Activity() {
         thread {
             val report = InjectorManager.diagnostics(this)
             runOnUiThread {
-                AlertDialog.Builder(this)
-                    .setTitle(tr("Root / Shizuku Diagnostics", "Root / Shizuku রিপোর্ট"))
-                    .setMessage(report)
-                    .setPositiveButton(tr("Close", "বন্ধ করুন"), null)
-                    .show()
+                Dialogs.showInfoDialog(
+                    context = this,
+                    title = tr("Diagnostics", "ডায়াগনস্টিক রিপোর্ট"),
+                    badgeText = "ROOT / SHIZUKU",
+                    message = report,
+                    positiveLabel = tr("Close", "বন্ধ করুন"),
+                    iconRes = R.drawable.ic_search
+                )
+            }
+        }
+    }
+
+    private fun checkForUpdateManual() {
+        if (!FirebaseClient.isOnline(this)) {
+            toast(tr("No internet connection", "ইন্টারনেট সংযোগ নেই"))
+            return
+        }
+        toast(tr("Checking updates...", "আপডেট চেক হচ্ছে..."))
+        thread {
+            val cfgRes = FirebaseClient.fetchConfig()
+            val cfg = cfgRes.getOrNull()
+            runOnUiThread {
+                if (cfg == null) {
+                    toast(tr("Could not check updates", "আপডেট চেক করা যায়নি"))
+                    return@runOnUiThread
+                }
+                val needsUpdate = cfg.forceUpdateEnabled &&
+                    (cfg.latestVersionCode <= 0 || cfg.latestVersionCode > BuildConfig.VERSION_CODE)
+                if (needsUpdate) {
+                    blockingDialogShowing = true
+                    showForceUpdateDialog(cfg)
+                } else {
+                    val remoteInfo = if (cfg.latestVersionName.isNotBlank()) "v${cfg.latestVersionName}" else "—"
+                    Dialogs.showInfoDialog(
+                        context = this,
+                        title = tr("You're Up to Date", "অ্যাপটি আপডেট আছে"),
+                        badgeText = "v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})",
+                        message = tr(
+                            "No mandatory update is active right now.\nServer latest: $remoteInfo (code ${cfg.latestVersionCode})",
+                            "এখন কোনো বাধ্যতামূলক আপডেট চালু নেই।\nসার্ভার ভার্সন: $remoteInfo (code ${cfg.latestVersionCode})"
+                        ),
+                        positiveLabel = tr("OK", "ঠিক আছে"),
+                        iconRes = R.drawable.ic_download
+                    )
+                }
             }
         }
     }
@@ -1163,28 +1245,39 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun styledInput(hintText: String, initialValue: String): EditText = EditText(this).apply {
+        hint = hintText
+        setHintTextColor(Color.parseColor("#6E6366"))
+        setTextColor(Color.parseColor("#F8FAFC"))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        setText(initialValue)
+        isSingleLine = true
+        val ph = UiHelpers.dp(this@MainActivity, 12)
+        val pv = UiHelpers.dp(this@MainActivity, 10)
+        setPadding(ph, pv, ph, pv)
+        background = UiHelpers.roundedBg(Color.parseColor("#0B0709"), 11f, this@MainActivity, Color.parseColor("#5C1A24"), 1)
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = UiHelpers.dp(this@MainActivity, 10) }
+    }
+
     private fun promptAndImportMedia(uri: Uri) {
         val suggested = store.queryDisplayName(uri)
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val p = UiHelpers.dp(this@MainActivity, 16)
-            setPadding(p, p, p, 0)
-        }
-        val nameEt = EditText(this).apply {
-            hint = tr("Clip title", "ক্লিপের নাম")
-            setText(suggested)
-        }
-        val catEt = EditText(this).apply {
-            hint = tr("Category", "ক্যাটাগরি")
-            setText(tr("General", "সাধারণ"))
-        }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val nameEt = styledInput(tr("Clip title", "ক্লিপের নাম"), suggested)
+        val catEt = styledInput(tr("Category", "ক্যাটাগরি"), tr("General", "সাধারণ"))
         box.addView(nameEt)
         box.addView(catEt)
 
-        AlertDialog.Builder(this)
-            .setTitle(tr("Save Voice Clip", "ভয়েস ক্লিপ সংরক্ষণ"))
-            .setView(box)
-            .setPositiveButton(tr("Add", "যোগ করুন")) { _, _ ->
+        Dialogs.showCustomDialog(
+            context = this,
+            title = tr("Save Voice Clip", "ভয়েস ক্লিপ সংরক্ষণ"),
+            contentView = box,
+            positiveLabel = tr("Add Clip", "যোগ করুন"),
+            negativeLabel = tr("Cancel", "বাতিল"),
+            iconRes = R.drawable.ic_add,
+            onPositive = {
                 val name = nameEt.text.toString().trim().ifEmpty { suggested }
                 val cat = catEt.text.toString().trim().ifEmpty { tr("General", "সাধারণ") }
                 toast(tr("Converting audio...", "অডিও কনভার্ট হচ্ছে..."))
@@ -1202,75 +1295,73 @@ class MainActivity : Activity() {
                         }
                 }
             }
-            .setNegativeButton(tr("Cancel", "বাতিল"), null)
-            .show()
+        )
     }
 
     private fun showEditDialog(clip: VoiceClip) {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val p = UiHelpers.dp(this@MainActivity, 16)
-            setPadding(p, p, p, 0)
-        }
-        val nameEt = EditText(this).apply {
-            hint = tr("New title", "নতুন নাম")
-            setText(clip.name)
-        }
-        val catEt = EditText(this).apply {
-            hint = tr("Category", "ক্যাটাগরি")
-            setText(clip.category)
-        }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val nameEt = styledInput(tr("New title", "নতুন নাম"), clip.name)
+        val catEt = styledInput(tr("Category", "ক্যাটাগরি"), clip.category)
         box.addView(nameEt)
         box.addView(catEt)
 
-        AlertDialog.Builder(this)
-            .setTitle(tr("Edit Clip", "ক্লিপ এডিট করুন"))
-            .setView(box)
-            .setPositiveButton(tr("Save", "সেভ করুন")) { _, _ ->
+        Dialogs.showCustomDialog(
+            context = this,
+            title = tr("Edit Clip", "ক্লিপ এডিট করুন"),
+            contentView = box,
+            positiveLabel = tr("Save", "সেভ করুন"),
+            negativeLabel = tr("Cancel", "বাতিল"),
+            iconRes = R.drawable.ic_edit,
+            onPositive = {
                 store.rename(clip.id, nameEt.text.toString(), catEt.text.toString())
                 renderGrid()
                 OverlayService.sendAction(this, OverlayService.ACTION_REFRESH)
             }
-            .setNegativeButton(tr("Cancel", "বাতিল"), null)
-            .show()
+        )
     }
 
     private fun showDeleteDialog(clip: VoiceClip) {
-        AlertDialog.Builder(this)
-            .setTitle(tr("Delete \"${clip.name}\"?", "\"${clip.name}\" মুছবেন?"))
-            .setMessage(tr("This clip will be permanently deleted.", "এই ক্লিপটি ফোন থেকে স্থায়ীভাবে মুছে যাবে।"))
-            .setPositiveButton(tr("Delete", "মুছুন")) { _, _ ->
+        Dialogs.showInfoDialog(
+            context = this,
+            title = tr("Delete Clip?", "ক্লিপ মুছবেন?"),
+            badgeText = clip.name,
+            message = tr("This clip will be permanently deleted.", "এই ক্লিপটি ফোন থেকে স্থায়ীভাবে মুছে যাবে।"),
+            positiveLabel = tr("Delete", "মুছুন"),
+            negativeLabel = tr("Cancel", "না"),
+            iconRes = R.drawable.ic_delete,
+            onPositive = {
                 store.delete(clip.id)
                 renderGrid()
                 OverlayService.sendAction(this, OverlayService.ACTION_REFRESH)
                 toast(tr("Deleted", "মুছে ফেলা হয়েছে"))
             }
-            .setNegativeButton(tr("Cancel", "না"), null)
-            .show()
+        )
     }
 
     private fun enforceOnlineAndRemoteConfig() {
         if (blockingDialogShowing) return
         if (!FirebaseClient.isOnline(this)) {
             blockingDialogShowing = true
-            AlertDialog.Builder(this)
-                .setCancelable(false)
-                .setTitle(tr("No Internet Connection", "ইন্টারনেট সংযোগ নেই"))
-                .setMessage(
-                    tr(
-                        "Tomioka VOiz requires an active internet connection. Please turn on internet to continue.",
-                        "Tomioka VOiz একটি অনলাইন অ্যাপ। ব্যবহার করতে ইন্টারনেট চালু করুন।"
-                    )
-                )
-                .setPositiveButton(tr("Retry", "আবার চেষ্টা")) { _, _ ->
+            Dialogs.showInfoDialog(
+                context = this,
+                title = tr("No Internet Connection", "ইন্টারনেট সংযোগ নেই"),
+                message = tr(
+                    "Tomioka VOiz requires an active internet connection. Please turn on internet to continue.",
+                    "Tomioka VOiz একটি অনলাইন অ্যাপ। ব্যবহার করতে ইন্টারনেট চালু করুন।"
+                ),
+                positiveLabel = tr("Retry", "আবার চেষ্টা"),
+                negativeLabel = tr("Exit", "বের হন"),
+                iconRes = R.drawable.ic_shield,
+                cancelable = false,
+                onPositive = {
                     blockingDialogShowing = false
                     enforceOnlineAndRemoteConfig()
-                }
-                .setNegativeButton(tr("Exit", "বের হন")) { _, _ ->
+                },
+                onNegative = {
                     AudioPlayer.stop(this)
                     finishAffinity()
                 }
-                .show()
+            )
             return
         }
 
@@ -1310,34 +1401,35 @@ class MainActivity : Activity() {
     }
 
     private fun showForceUpdateDialog(cfg: FirebaseClient.AppConfig) {
-        val verInfo = if (cfg.latestVersionName.isNotBlank()) " (v${cfg.latestVersionName})" else ""
+        val verInfo = if (cfg.latestVersionName.isNotBlank()) "v${cfg.latestVersionName}" else null
         val msg = cfg.updateMessage.ifBlank {
             tr(
-                "A mandatory update$verInfo is required to continue using Tomioka VOiz.",
-                "Tomioka VOiz ব্যবহার করতে নতুন আপডেট$verInfo দেওয়া বাধ্যতামূলক।"
+                "A mandatory update is required to continue using Tomioka VOiz.",
+                "Tomioka VOiz ব্যবহার করতে নতুন আপডেট দেওয়া বাধ্যতামূলক।"
             )
         }
-        val dlg = AlertDialog.Builder(this)
-            .setCancelable(false)
-            .setTitle(tr("Update Required$verInfo", "আপডেট আবশ্যক$verInfo"))
-            .setMessage(msg)
-            .setPositiveButton(tr("Update", "আপডেট করুন"), null)
-            .setNegativeButton(tr("Exit", "বের হন")) { _, _ ->
-                AudioPlayer.stop(this)
-                finishAffinity()
-            }
-            .create()
-        dlg.setOnShowListener {
-            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+        Dialogs.showInfoDialog(
+            context = this,
+            title = tr("Update Required", "আপডেট আবশ্যক"),
+            badgeText = verInfo,
+            message = msg,
+            positiveLabel = tr("Update Now", "আপডেট করুন"),
+            negativeLabel = tr("Exit", "বের হন"),
+            iconRes = R.drawable.ic_download,
+            cancelable = false,
+            dismissOnPositive = false,
+            onPositive = {
                 if (cfg.updateUrl.isNotBlank()) {
                     runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(cfg.updateUrl))) }
                 } else {
                     toast(tr("Update link not set by Admin", "অ্যাডমিন এখনো আপডেট লিংক দেননি"))
                 }
+            },
+            onNegative = {
+                AudioPlayer.stop(this)
+                finishAffinity()
             }
-        }
-        dlg.setCanceledOnTouchOutside(false)
-        dlg.show()
+        )
     }
 
     private fun showWelcomeDialog(cfg: FirebaseClient.AppConfig, onDismiss: () -> Unit) {
@@ -1350,36 +1442,45 @@ class MainActivity : Activity() {
         }
         val tgText = cfg.welcomeButtonText.ifBlank { tr("Join Telegram", "Telegram-এ জয়েন") }
         val tgUrl = cfg.welcomeButtonUrl.ifBlank { cfg.telegramUrl }
+        val hasTg = tgUrl.startsWith("http://") || tgUrl.startsWith("https://")
 
-        val b = AlertDialog.Builder(this)
-            .setTitle(title)
-            .setMessage(msg)
-            .setPositiveButton(tr("Continue", "শুরু করুন")) { _, _ -> onDismiss() }
-            .setOnCancelListener { onDismiss() }
-        if (tgUrl.startsWith("http://") || tgUrl.startsWith("https://")) {
-            b.setNeutralButton(tgText) { _, _ ->
+        Dialogs.showInfoDialog(
+            context = this,
+            title = title,
+            badgeText = tr("OFFICIAL", "অফিসিয়াল"),
+            message = msg,
+            positiveLabel = tr("Continue", "শুরু করুন"),
+            neutralLabel = if (hasTg) tgText else null,
+            useLogo = true,
+            cancelable = true,
+            onPositive = { onDismiss() },
+            onNeutral = {
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(tgUrl))) }
                 onDismiss()
-            }
-        }
-        b.show()
+            },
+            onDismiss = { onDismiss() }
+        )
     }
 
     private fun showNoticeDialog(cfg: FirebaseClient.AppConfig) {
         val title = cfg.noticeTitle.ifBlank { tr("Notice", "নোটিশ") }
         val msg = cfg.noticeMessage.ifBlank { return }
-        val b = AlertDialog.Builder(this)
-            .setTitle(title)
-            .setMessage(msg)
-            .setPositiveButton(tr("OK", "ঠিক আছে"), null)
-        if (cfg.noticeButtonText.isNotBlank() &&
+        val hasLink = cfg.noticeButtonText.isNotBlank() &&
             (cfg.noticeButtonUrl.startsWith("http://") || cfg.noticeButtonUrl.startsWith("https://"))
-        ) {
-            b.setNeutralButton(cfg.noticeButtonText) { _, _ ->
+
+        Dialogs.showInfoDialog(
+            context = this,
+            title = title,
+            badgeText = tr("NOTICE", "নোটিশ"),
+            message = msg,
+            positiveLabel = tr("Got It", "ঠিক আছে"),
+            neutralLabel = if (hasLink) cfg.noticeButtonText else null,
+            iconRes = R.drawable.ic_shield,
+            cancelable = true,
+            onNeutral = {
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(cfg.noticeButtonUrl))) }
             }
-        }
-        b.show()
+        )
     }
 
     private fun logoutToLogin() {

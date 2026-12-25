@@ -1,10 +1,10 @@
 package com.ffvoice.local
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
@@ -18,20 +18,26 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.ffvoice.local.data.FirebaseClient
 import com.ffvoice.local.i18n.Strings
+import com.ffvoice.local.ui.Dialogs
 import com.ffvoice.local.ui.UiHelpers
 import kotlin.concurrent.thread
 
 /**
  * Online-only key login gate for Tomioka VOiz (TOMIOKA-XXXXXX).
- * Controlled live from the Firebase Realtime Database Admin Panel.
+ * 1) Shows a loading screen while fetching Firebase config (no button flicker).
+ * 2) Reveals the Login UI strictly matching the Admin Panel config.
+ * 3) Keeps the last valid key pre-filled, but NEVER auto-logs in (user must tap LOGIN).
  */
 class LoginActivity : Activity() {
 
+    private lateinit var loadingOverlay: LinearLayout
+    private lateinit var contentScroll: ScrollView
     private lateinit var keyInput: EditText
     private lateinit var loginBtn: TextView
     private lateinit var getKeyBtn: TextView
@@ -41,20 +47,28 @@ class LoginActivity : Activity() {
     private lateinit var socialRow: LinearLayout
 
     private var config = FirebaseClient.AppConfig()
+    private var configLoaded = false
     private var busy = false
 
     private fun tr(en: String, bn: String) = Strings.t(this, en, bn)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Safety net: ensure overlay is never shown over the Login screen
+        OverlayService.sendAction(this, OverlayService.ACTION_CLOSE)
         setContentView(buildUi())
-        loadConfigAndAutoLogin()
+        loadConfigOnStart()
     }
 
     private fun buildUi(): View {
-        val scroll = ScrollView(this).apply {
+        val root = FrameLayout(this).apply {
             setBackgroundResource(R.drawable.bg_main_gradient)
+        }
+
+        // === Login Screen Content (hidden until config finishes loading) ===
+        contentScroll = ScrollView(this).apply {
             isFillViewport = true
+            visibility = if (configLoaded) View.VISIBLE else View.GONE
         }
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -62,9 +76,9 @@ class LoginActivity : Activity() {
             val pad = UiHelpers.dp(this@LoginActivity, 20)
             setPadding(pad, UiHelpers.dp(this@LoginActivity, 28), pad, UiHelpers.dp(this@LoginActivity, 28))
         }
-        scroll.addView(outer)
+        contentScroll.addView(outer)
 
-        // Language switch pill (top-right inside card container)
+        // Language switch pill
         val langRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
@@ -81,7 +95,9 @@ class LoginActivity : Activity() {
             radiusDp = 10f
         ) {
             Strings.toggleLang(this)
+            val prevKey = if (::keyInput.isInitialized) keyInput.text.toString() else ""
             setContentView(buildUi())
+            if (prevKey.isNotEmpty()) keyInput.setText(prevKey)
             applyConfigToUi(config)
         }.apply {
             setPadding(
@@ -108,7 +124,6 @@ class LoginActivity : Activity() {
             )
         }
 
-        // Custom Tomioka anime logo
         val logoFrame = FrameLayout(this).apply {
             background = UiHelpers.roundedBg(
                 Color.parseColor("#000000"),
@@ -147,7 +162,7 @@ class LoginActivity : Activity() {
             setPadding(0, UiHelpers.dp(this@LoginActivity, 4), 0, UiHelpers.dp(this@LoginActivity, 18))
         })
 
-        // Key-only input row with paste button
+        // Key-only input row with paste button (pre-filled with saved key, no auto-login)
         val inputWrap = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -243,7 +258,7 @@ class LoginActivity : Activity() {
         }
         card.addView(loginBtn)
 
-        // Get Key 3D Dark button (toggleable from Admin Panel)
+        // Get Key 3D Dark button (visibility strictly follows Admin Panel config)
         getKeyBtn = UiHelpers.make3dButton(
             this,
             tr("Get Key", "কী নিন (Get Key)"),
@@ -252,6 +267,7 @@ class LoginActivity : Activity() {
         ) {
             openUrlOrWarn(config.getKeyUrl)
         }.apply {
+            visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -259,7 +275,7 @@ class LoginActivity : Activity() {
         }
         card.addView(getKeyBtn)
 
-        // YouTube & Telegram logo links row (URLs editable from Admin Panel)
+        // YouTube & Telegram logo links row
         socialRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -297,7 +313,77 @@ class LoginActivity : Activity() {
         card.addView(socialRow)
 
         outer.addView(card)
-        return scroll
+        root.addView(contentScroll, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+
+        // === Splash / Loading Screen (shown on app open while fetching config) ===
+        loadingOverlay = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            visibility = if (configLoaded) View.GONE else View.VISIBLE
+            setPadding(
+                UiHelpers.dp(this@LoginActivity, 24),
+                UiHelpers.dp(this@LoginActivity, 24),
+                UiHelpers.dp(this@LoginActivity, 24),
+                UiHelpers.dp(this@LoginActivity, 24)
+            )
+        }
+        val loadLogo = FrameLayout(this).apply {
+            background = UiHelpers.roundedBg(
+                Color.parseColor("#000000"),
+                22f,
+                this@LoginActivity,
+                Color.parseColor("#EF233C"),
+                2
+            )
+            elevation = UiHelpers.dp(this@LoginActivity, 10).toFloat()
+            clipToOutline = true
+            layoutParams = LinearLayout.LayoutParams(
+                UiHelpers.dp(this@LoginActivity, 92),
+                UiHelpers.dp(this@LoginActivity, 92)
+            ).apply { bottomMargin = UiHelpers.dp(this@LoginActivity, 16) }
+        }
+        loadLogo.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_tomioka_logo)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        })
+        loadingOverlay.addView(loadLogo)
+
+        loadingOverlay.addView(TextView(this).apply {
+            text = "Tomioka VOiz"
+            setTextColor(Color.parseColor("#F8FAFC"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
+            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+            setPadding(0, 0, 0, UiHelpers.dp(this@LoginActivity, 18))
+        })
+
+        loadingOverlay.addView(ProgressBar(this).apply {
+            isIndeterminate = true
+            indeterminateTintList = ColorStateList.valueOf(Color.parseColor("#EF233C"))
+            layoutParams = LinearLayout.LayoutParams(
+                UiHelpers.dp(this@LoginActivity, 38),
+                UiHelpers.dp(this@LoginActivity, 38)
+            ).apply { bottomMargin = UiHelpers.dp(this@LoginActivity, 12) }
+        })
+
+        loadingOverlay.addView(TextView(this).apply {
+            text = tr("Loading...", "লোড হচ্ছে...")
+            setTextColor(Color.parseColor("#9E9EA8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        })
+
+        root.addView(loadingOverlay, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+
+        return root
     }
 
     private fun showStatus(msg: String) {
@@ -315,37 +401,39 @@ class LoginActivity : Activity() {
         }
     }
 
-    private fun loadConfigAndAutoLogin() {
+    private fun revealLoginScreen() {
+        configLoaded = true
+        loadingOverlay.visibility = View.GONE
+        contentScroll.visibility = View.VISIBLE
+    }
+
+    private fun loadConfigOnStart() {
         if (!FirebaseClient.isOnline(this)) {
             showOfflineDialog()
             return
         }
-        setBusy(true)
+        loadingOverlay.visibility = View.VISIBLE
+        contentScroll.visibility = View.GONE
+
         thread {
             val cfgRes = FirebaseClient.fetchConfig()
             val cfg = cfgRes.getOrElse { FirebaseClient.AppConfig() }
             runOnUiThread {
                 if (cfgRes.isFailure) {
-                    setBusy(false)
-                    showStatus(tr("Cannot reach server. Check internet.", "সার্ভারে সংযোগ হচ্ছে না। ইন্টারনেট দেখুন।"))
+                    showRetryDialog()
                     return@runOnUiThread
                 }
                 config = cfg
                 applyConfigToUi(cfg)
 
                 if (shouldForceUpdate(cfg)) {
-                    setBusy(false)
                     showForceUpdateDialog(cfg)
                     return@runOnUiThread
                 }
 
-                val saved = FirebaseClient.getSavedKey(this)
-                if (saved.isNotBlank()) {
-                    setBusy(false)
-                    attemptLogin(saved, silentIfInvalid = false)
-                } else {
-                    setBusy(false)
-                }
+                // Always show the Login screen after config loads (NO auto-login).
+                // The saved key stays pre-filled in keyInput so user just taps LOGIN.
+                revealLoginScreen()
             }
         }
     }
@@ -361,7 +449,7 @@ class LoginActivity : Activity() {
         return cfg.latestVersionCode <= 0 || cfg.latestVersionCode > BuildConfig.VERSION_CODE
     }
 
-    private fun attemptLogin(rawKey: String, silentIfInvalid: Boolean = false) {
+    private fun attemptLogin(rawKey: String) {
         if (busy) return
         if (!FirebaseClient.isOnline(this)) {
             showOfflineDialog()
@@ -376,7 +464,7 @@ class LoginActivity : Activity() {
         setBusy(true)
         showStatus("")
         thread {
-            // Always refresh config first to enforce latest Force Update toggle
+            // Re-check latest config in case Admin changed Force Update while on login screen
             val cfg = FirebaseClient.fetchConfig().getOrNull() ?: config
             config = cfg
             if (shouldForceUpdate(cfg)) {
@@ -392,6 +480,7 @@ class LoginActivity : Activity() {
                 is FirebaseClient.KeyResult.Valid -> {
                     runOnUiThread {
                         setBusy(false)
+                        applyConfigToUi(cfg)
                         val intent = Intent(this, MainActivity::class.java).apply {
                             putExtra("show_welcome", cfg.welcomeEnabled)
                             putExtra("show_notice", cfg.noticeEnabled)
@@ -404,7 +493,7 @@ class LoginActivity : Activity() {
                     FirebaseClient.clearSavedKey(this)
                     runOnUiThread {
                         setBusy(false)
-                        if (!silentIfInvalid) showStatus(tr(res.reasonEn, res.reasonBn))
+                        showStatus(tr(res.reasonEn, res.reasonBn))
                     }
                 }
                 is FirebaseClient.KeyResult.NetworkError -> {
@@ -417,50 +506,67 @@ class LoginActivity : Activity() {
         }
     }
 
-    private fun showOfflineDialog() {
-        AlertDialog.Builder(this)
-            .setCancelable(false)
-            .setTitle(tr("No Internet Connection", "ইন্টারনেট সংযোগ নেই"))
-            .setMessage(
-                tr(
-                    "Tomioka VOiz is an online app. Please turn on mobile data or Wi-Fi to continue.",
-                    "Tomioka VOiz একটি অনলাইন অ্যাপ। ঢুকতে হলে ইন্টারনেট চালু করুন।"
-                )
-            )
-            .setPositiveButton(tr("Retry", "আবার চেষ্টা")) { _, _ -> loadConfigAndAutoLogin() }
-            .setNegativeButton(tr("Exit", "বের হন")) { _, _ -> finishAffinity() }
-            .show()
+    private fun showRetryDialog() {
+        Dialogs.showInfoDialog(
+            context = this,
+            title = tr("Connection Failed", "সংযোগ ব্যর্থ হয়েছে"),
+            message = tr(
+                "Could not reach the server. Please check your internet and try again.",
+                "সার্ভারে সংযোগ হচ্ছে না। ইন্টারনেট চেক করে আবার চেষ্টা করুন।"
+            ),
+            positiveLabel = tr("Retry", "আবার চেষ্টা"),
+            negativeLabel = tr("Exit", "বের হন"),
+            iconRes = R.drawable.ic_shield,
+            cancelable = false,
+            onPositive = { loadConfigOnStart() },
+            onNegative = { finishAffinity() }
+        )
     }
 
-    /** Mandatory update dialog: ONLY Update and Exit — zero skip/later option. */
+    private fun showOfflineDialog() {
+        Dialogs.showInfoDialog(
+            context = this,
+            title = tr("No Internet Connection", "ইন্টারনেট সংযোগ নেই"),
+            message = tr(
+                "Tomioka VOiz is an online app. Please turn on mobile data or Wi-Fi to continue.",
+                "Tomioka VOiz একটি অনলাইন অ্যাপ। ঢুকতে হলে ইন্টারনেট চালু করুন।"
+            ),
+            positiveLabel = tr("Retry", "আবার চেষ্টা"),
+            negativeLabel = tr("Exit", "বের হন"),
+            iconRes = R.drawable.ic_shield,
+            cancelable = false,
+            onPositive = { loadConfigOnStart() },
+            onNegative = { finishAffinity() }
+        )
+    }
+
     private fun showForceUpdateDialog(cfg: FirebaseClient.AppConfig) {
-        val verInfo = if (cfg.latestVersionName.isNotBlank()) " (v${cfg.latestVersionName})" else ""
+        val verInfo = if (cfg.latestVersionName.isNotBlank()) "v${cfg.latestVersionName}" else null
         val msg = cfg.updateMessage.ifBlank {
             tr(
-                "A mandatory update$verInfo is required to continue using Tomioka VOiz.",
-                "Tomioka VOiz ব্যবহার করতে নতুন আপডেট$verInfo দেওয়া বাধ্যতামূলক।"
+                "A mandatory update is required to continue using Tomioka VOiz.",
+                "Tomioka VOiz ব্যবহার করতে নতুন আপডেট দেওয়া বাধ্যতামূলক।"
             )
         }
-        val dlg = AlertDialog.Builder(this)
-            .setCancelable(false)
-            .setTitle(tr("Update Required$verInfo", "আপডেট আবশ্যক$verInfo"))
-            .setMessage(msg)
-            .setPositiveButton(tr("Update", "আপডেট করুন"), null)
-            .setNegativeButton(tr("Exit", "বের হন")) { _, _ -> finishAffinity() }
-            .create()
-        dlg.setOnShowListener {
-            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+        Dialogs.showInfoDialog(
+            context = this,
+            title = tr("Update Required", "আপডেট আবশ্যক"),
+            badgeText = verInfo,
+            message = msg,
+            positiveLabel = tr("Update Now", "আপডেট করুন"),
+            negativeLabel = tr("Exit", "বের হন"),
+            iconRes = R.drawable.ic_download,
+            cancelable = false,
+            dismissOnPositive = false,
+            onPositive = {
                 if (cfg.updateUrl.isNotBlank()) {
-                    runCatching {
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(cfg.updateUrl)))
-                    }
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(cfg.updateUrl))) }
                 } else {
                     toast(tr("Update link not set by Admin", "অ্যাডমিন এখনো আপডেট লিংক দেননি"))
                 }
-            }
-        }
-        dlg.setCanceledOnTouchOutside(false)
-        dlg.show()
+            },
+            onNegative = { finishAffinity() }
+        )
     }
 
     private fun openUrlOrWarn(url: String) {

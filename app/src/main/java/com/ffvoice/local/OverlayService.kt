@@ -150,7 +150,15 @@ class OverlayService : Service() {
                 return START_NOT_STICKY
             }
         }
-        return START_STICKY
+        return START_NOT_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // When user swipes the app away from recents, close the floating overlay cleanly
+        // so the user must log in and turn the overlay on again next time.
+        AudioPlayer.stop(this)
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
