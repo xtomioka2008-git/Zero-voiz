@@ -92,23 +92,31 @@ object InjectorManager {
         bound = false
     }
 
-    fun execPrivileged(command: String): Pair<Backend, String> {
-        if (hasRoot()) {
-            val out = runCatching {
+    private fun execOn(backend: Backend, command: String): String {
+        return when (backend) {
+            Backend.ROOT -> runCatching {
                 val p = ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
                 val text = p.inputStream.bufferedReader().readText().trim()
-                p.waitFor()
-                text
+                val code = p.waitFor()
+                if (code == 0) text else "ERR($code): $text"
             }.getOrElse { "ERR: ${it.message}" }
-            return Backend.ROOT to out
-        }
 
-        val svc = shellService
-        if (svc != null) {
-            val out = runCatching { svc.exec(command) }.getOrElse { "ERR: ${it.message}" }
-            return Backend.SHIZUKU to out
-        }
+            Backend.SHIZUKU -> {
+                val svc = shellService ?: return "ERR: Shizuku সার্ভিস যুক্ত নেই"
+                runCatching { svc.exec(command) }.getOrElse { "ERR: ${it.message}" }
+            }
 
+            Backend.NONE -> "ERR: Root বা Shizuku প্রস্তুত নয়"
+        }
+    }
+
+    fun execPrivileged(command: String): Pair<Backend, String> {
+        if (hasRoot()) {
+            return Backend.ROOT to execOn(Backend.ROOT, command)
+        }
+        if (shellService != null) {
+            return Backend.SHIZUKU to execOn(Backend.SHIZUKU, command)
+        }
         return Backend.NONE to "Root বা Shizuku প্রস্তুত নয়"
     }
 
@@ -119,8 +127,13 @@ object InjectorManager {
 
     fun startInjector(context: Context): String {
         val dir = ipcDir(context)
-        File(dir, "status.txt").delete()
-        File(dir, "log.txt").delete()
+        val statusFile = File(dir, "status.txt")
+        val logFile = File(dir, "log.txt")
+        val bootFile = File(dir, "boot.txt")
+        val pidFile = File(dir, "pid.txt")
+        statusFile.delete()
+        logFile.delete()
+        bootFile.delete()
         File(dir, "cmd.txt").delete()
         File(dir, "stop.flag").delete()
 
@@ -147,43 +160,88 @@ object InjectorManager {
         }
 
         activeBackend = backend
+
+        // Stop any previous injector instance using a separate command + bracket regex
+        // so pkill -f never matches and kills its own `sh -c` process (exit code 143).
+        val oldPid = pidFile.takeIf { it.exists() }?.readText(Charsets.UTF_8)?.trim()
+        val killCmd = buildString {
+            if (!oldPid.isNullOrBlank() && oldPid.all { it.isDigit() }) {
+                append("kill -9 $oldPid >/dev/null 2>&1 || true; ")
+            }
+            append("pkill -f '[c]om.ffvoice.local.inject.Injector' >/dev/null 2>&1 || true; ")
+            append("exit 0")
+        }
+        execOn(backend, killCmd)
+        pidFile.delete()
+        Thread.sleep(120)
+
+        // Pre-create readable output files so both shell/root uid and app uid can read logs.
+        runCatching {
+            bootFile.createNewFile()
+            bootFile.setReadable(true, false)
+            bootFile.setWritable(true, false)
+            logFile.createNewFile()
+            logFile.setReadable(true, false)
+            logFile.setWritable(true, false)
+        }
+
         val token = UUID.randomUUID().toString().take(8)
         val apkPath = context.applicationInfo.sourceDir
         val cmd = buildString {
-            append("pkill -f com.ffvoice.local.inject.Injector >/dev/null 2>&1 || true; ")
-            append("CLASSPATH='$apkPath' nohup app_process /system/bin ")
+            append("export CLASSPATH='${apkPath}'; ")
+            append("nohup /system/bin/app_process /system/bin ")
             append("com.ffvoice.local.inject.Injector '${dir.absolutePath}' '$token' ")
-            append(">/dev/null 2>&1 &")
+            append("</dev/null >'${bootFile.absolutePath}' 2>&1 & ")
+            append("echo $! >'${pidFile.absolutePath}'; ")
+            append("echo STARTED")
         }
 
-        val (_, res) = execPrivileged(cmd)
+        val res = execOn(backend, cmd)
         if (res.startsWith("ERR")) {
             return "ইনজেক্টর চালু হয়নি ❌ ($res)"
         }
 
-        val statusFile = File(dir, "status.txt")
-        repeat(35) {
+        repeat(40) {
             if (statusFile.exists()) {
-                val txt = statusFile.readText(Charsets.UTF_8).trim()
+                val txt = runCatching { statusFile.readText(Charsets.UTF_8).trim() }.getOrDefault("")
                 if (txt.startsWith("READY|")) {
                     return "মাইক ইনজেকশন চালু হয়েছে (${backend.name}) ✅"
                 }
                 if (txt.startsWith("ERROR:")) {
-                    return "চালু ব্যর্থ ❌: $txt"
+                    return "চালু ব্যর্থ ❌ (${backend.name}): $txt"
                 }
             }
             Thread.sleep(150)
         }
 
-        val logTail = File(dir, "log.txt").takeIf { it.exists() }?.readText()?.takeLast(300) ?: "(লগ নেই)"
-        return "ইনজেক্টর সাড়া দেয়নি ❌\n$logTail"
+        val logTail = runCatching {
+            logFile.takeIf { it.exists() }?.readText(Charsets.UTF_8)?.trim()
+        }.getOrNull().orEmpty()
+        val bootTail = runCatching {
+            bootFile.takeIf { it.exists() }?.readText(Charsets.UTF_8)?.trim()
+        }.getOrNull().orEmpty()
+        val combined = buildString {
+            if (logTail.isNotEmpty()) appendLine(logTail.takeLast(300))
+            if (bootTail.isNotEmpty()) appendLine("boot: ${bootTail.takeLast(300)}")
+        }.trim().ifEmpty { "(লগ নেই)" }
+        return "ইনজেক্টর সাড়া দেয়নি ❌ (${backend.name})\n$combined"
     }
 
     fun stopInjector(context: Context): String {
         val dir = ipcDir(context)
+        val pidFile = File(dir, "pid.txt")
         runCatching { File(dir, "cmd.txt").writeText("EXIT", Charsets.UTF_8) }
         runCatching { File(dir, "status.txt").delete() }
-        execPrivileged("pkill -f com.ffvoice.local.inject.Injector >/dev/null 2>&1 || true")
+        val oldPid = pidFile.takeIf { it.exists() }?.readText(Charsets.UTF_8)?.trim()
+        val killCmd = buildString {
+            if (!oldPid.isNullOrBlank() && oldPid.all { it.isDigit() }) {
+                append("kill -9 $oldPid >/dev/null 2>&1 || true; ")
+            }
+            append("pkill -f '[c]om.ffvoice.local.inject.Injector' >/dev/null 2>&1 || true; ")
+            append("exit 0")
+        }
+        execPrivileged(killCmd)
+        pidFile.delete()
         activeBackend = Backend.NONE
         return "মাইক ইনজেকশন বন্ধ করা হয়েছে (স্পিকার মোড চালু)"
     }
@@ -229,6 +287,14 @@ object InjectorManager {
         if (logFile.exists()) {
             sb.appendLine("\nসর্বশেষ লগ:")
             sb.appendLine(logFile.readText(Charsets.UTF_8).takeLast(600))
+        }
+        val bootFile = File(ipcDir(context), "boot.txt")
+        if (bootFile.exists()) {
+            val bt = bootFile.readText(Charsets.UTF_8).trim()
+            if (bt.isNotEmpty()) {
+                sb.appendLine("\nboot আউটপুট:")
+                sb.appendLine(bt.takeLast(600))
+            }
         }
         return sb.toString().trim()
     }

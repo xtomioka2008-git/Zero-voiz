@@ -287,11 +287,19 @@ object Injector {
     }
 
     private fun writeStatus(msg: String) {
-        runCatching { File(ipcDir, "status.txt").writeText(msg, Charsets.UTF_8) }
+        runCatching {
+            val f = File(ipcDir, "status.txt")
+            f.writeText(msg, Charsets.UTF_8)
+            f.setReadable(true, false)
+        }
     }
 
     private fun log(msg: String) {
-        runCatching { File(ipcDir, "log.txt").appendText("$msg\n", Charsets.UTF_8) }
+        runCatching {
+            val f = File(ipcDir, "log.txt")
+            f.appendText("$msg\n", Charsets.UTF_8)
+            f.setReadable(true, false)
+        }
     }
 
     private fun unwrap(t: Throwable): String {
