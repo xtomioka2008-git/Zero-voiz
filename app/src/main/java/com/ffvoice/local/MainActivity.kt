@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -56,7 +57,7 @@ class MainActivity : Activity() {
     private lateinit var countLabel: TextView
     private lateinit var searchBox: EditText
 
-    // Dynamic bottom player bar views
+    // Dynamic bottom player bar
     private lateinit var playerBarWrap: FrameLayout
     private lateinit var playerBar: LinearLayout
     private lateinit var playerThumb: ImageView
@@ -80,9 +81,9 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (grantResult == PackageManager.PERMISSION_GRANTED) {
                     InjectorManager.bindShizukuService()
-                    toast(tr("Shizuku permission granted ✅", "Shizuku পারমিশন পাওয়া গেছে ✅"))
+                    toast(tr("Shizuku permission granted", "Shizuku পারমিশন পাওয়া গেছে"))
                 } else {
-                    toast(tr("Shizuku permission denied ❌", "Shizuku পারমিশন দেওয়া হয়নি ❌"))
+                    toast(tr("Shizuku permission denied", "Shizuku পারমিশন দেওয়া হয়নি"))
                 }
                 refreshStatus()
             }
@@ -161,26 +162,42 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
         }
 
-        // Top App Bar
+        // Top App Bar with Tomioka logo + name + mode badge + 3D three-dot menu
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(
                 UiHelpers.dp(this@MainActivity, 16),
                 UiHelpers.dp(this@MainActivity, 16),
-                UiHelpers.dp(this@MainActivity, 12),
-                UiHelpers.dp(this@MainActivity, 10)
+                UiHelpers.dp(this@MainActivity, 14),
+                UiHelpers.dp(this@MainActivity, 12)
             )
         }
 
-        val logo = ImageView(this).apply {
-            setImageResource(R.drawable.ic_app_logo)
+        val logoFrame = FrameLayout(this).apply {
+            background = UiHelpers.roundedBg(
+                Color.parseColor("#000000"),
+                12f,
+                this@MainActivity,
+                Color.parseColor("#EF233C"),
+                2
+            )
+            elevation = UiHelpers.dp(this@MainActivity, 5).toFloat()
+            clipToOutline = true
             layoutParams = LinearLayout.LayoutParams(
-                UiHelpers.dp(this@MainActivity, 40),
-                UiHelpers.dp(this@MainActivity, 40)
-            ).apply { marginEnd = UiHelpers.dp(this@MainActivity, 10) }
+                UiHelpers.dp(this@MainActivity, 44),
+                UiHelpers.dp(this@MainActivity, 44)
+            ).apply { marginEnd = UiHelpers.dp(this@MainActivity, 11) }
         }
-        topBar.addView(logo)
+        logoFrame.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_tomioka_logo)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        })
+        topBar.addView(logoFrame)
 
         val titleCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -191,7 +208,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         titleRow.addView(TextView(this).apply {
-            text = "FF VOICE"
+            text = "Tomioka VOiz"
             setTextColor(Color.parseColor("#F8FAFC"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
             typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
@@ -200,24 +217,22 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { marginEnd = UiHelpers.dp(this@MainActivity, 8) }
         })
-        modePill = UiHelpers.makePill(this, "SPK", "#1B2235", "#94A3B8", "#252F4A")
+        modePill = UiHelpers.makePill(this, "SPK", "#26090E", "#FF4D6D", "#7A1626")
         titleRow.addView(modePill)
         titleCol.addView(titleRow)
 
         titleCol.addView(TextView(this).apply {
-            text = tr("Offline soundboard", "অফলাইন সাউন্ডবোর্ড")
-            setTextColor(Color.parseColor("#64748B"))
+            text = tr("Offline 3D soundboard", "অফলাইন সাউন্ডবোর্ড")
+            setTextColor(Color.parseColor("#8A8A96"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
         })
         topBar.addView(titleCol)
 
-        // Three-dot menu button (top right corner)
-        val menuBtn = UiHelpers.makeIconButton(
+        val menuBtn = UiHelpers.make3dIconButton(
             this,
             R.drawable.ic_more,
-            "#131826",
-            "#252F4A",
-            sizeDp = 40,
+            primaryRed = false,
+            sizeDp = 42,
             padDp = 9
         ) {
             showThreeDotMenu()
@@ -225,57 +240,50 @@ class MainActivity : Activity() {
         topBar.addView(menuBtn)
         mainCol.addView(topBar)
 
-        // Compact primary controls strip (Overlay + Mic Inject + Add)
+        // Primary 3D Dark + Red controls strip
         val quickRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(
                 UiHelpers.dp(this@MainActivity, 14),
                 0,
                 UiHelpers.dp(this@MainActivity, 14),
-                UiHelpers.dp(this@MainActivity, 10)
+                UiHelpers.dp(this@MainActivity, 12)
             )
         }
 
-        overlayBtn = UiHelpers.makeGradientButton(
+        overlayBtn = UiHelpers.make3dButton(
             this,
             tr("Overlay", "ওভারলে"),
-            "#FF5E3A",
-            "#FF2E63",
+            primaryRed = true,
             textSizeSp = 12.5f
         ) {
             toggleOverlay()
         }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.05f)
                 .apply { marginEnd = UiHelpers.dp(this@MainActivity, 8) }
-            setPadding(UiHelpers.dp(this@MainActivity, 8), UiHelpers.dp(this@MainActivity, 10), UiHelpers.dp(this@MainActivity, 8), UiHelpers.dp(this@MainActivity, 10))
         }
 
-        injectBtn = UiHelpers.makeButton(
+        injectBtn = UiHelpers.make3dButton(
             this,
             tr("Mic Off", "মাইক বন্ধ"),
-            "#1B2235",
-            "#E2E8F0",
-            "#374569",
+            primaryRed = false,
             textSizeSp = 12.5f
         ) {
             toggleInjector()
         }.apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 .apply { marginEnd = UiHelpers.dp(this@MainActivity, 8) }
-            setPadding(UiHelpers.dp(this@MainActivity, 8), UiHelpers.dp(this@MainActivity, 10), UiHelpers.dp(this@MainActivity, 8), UiHelpers.dp(this@MainActivity, 10))
         }
 
-        val addBtn = UiHelpers.makeGradientButton(
+        val addBtn = UiHelpers.make3dButton(
             this,
             tr("+ Add", "+ যোগ"),
-            "#10B981",
-            "#059669",
+            primaryRed = true,
             textSizeSp = 12.5f
         ) {
             pickMediaFile()
         }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.8f)
-            setPadding(UiHelpers.dp(this@MainActivity, 8), UiHelpers.dp(this@MainActivity, 10), UiHelpers.dp(this@MainActivity, 8), UiHelpers.dp(this@MainActivity, 10))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.85f)
         }
 
         quickRow.addView(overlayBtn)
@@ -283,16 +291,24 @@ class MainActivity : Activity() {
         quickRow.addView(addBtn)
         mainCol.addView(quickRow)
 
-        // Search bar row
+        // 3D Dark Search bar with crimson rim
         val searchRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = UiHelpers.roundedBg(Color.parseColor("#131826"), 14f, this@MainActivity, Color.parseColor("#252F4A"))
+            background = UiHelpers.raised3dBg(
+                this@MainActivity,
+                topHex = "#141013",
+                bottomHex = "#0D0A0C",
+                lipHex = "#040203",
+                strokeHex = "#4D151E",
+                radiusDp = 14f,
+                depthDp = 3
+            )
             setPadding(
                 UiHelpers.dp(this@MainActivity, 12),
-                UiHelpers.dp(this@MainActivity, 4),
+                UiHelpers.dp(this@MainActivity, 2),
                 UiHelpers.dp(this@MainActivity, 12),
-                UiHelpers.dp(this@MainActivity, 4)
+                UiHelpers.dp(this@MainActivity, 5)
             )
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -300,17 +316,18 @@ class MainActivity : Activity() {
             ).apply {
                 marginStart = UiHelpers.dp(this@MainActivity, 14)
                 marginEnd = UiHelpers.dp(this@MainActivity, 14)
-                bottomMargin = UiHelpers.dp(this@MainActivity, 8)
+                bottomMargin = UiHelpers.dp(this@MainActivity, 10)
             }
         }
         searchRow.addView(ImageView(this).apply {
             setImageResource(R.drawable.ic_search)
+            setColorFilter(Color.parseColor("#EF233C"))
             layoutParams = LinearLayout.LayoutParams(UiHelpers.dp(this@MainActivity, 18), UiHelpers.dp(this@MainActivity, 18))
                 .apply { marginEnd = UiHelpers.dp(this@MainActivity, 8) }
         })
         searchBox = EditText(this).apply {
             hint = tr("Search voice clips...", "ভয়েস ক্লিপ খুঁজুন...")
-            setHintTextColor(Color.parseColor("#64748B"))
+            setHintTextColor(Color.parseColor("#6E6366"))
             setTextColor(Color.parseColor("#F8FAFC"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             isSingleLine = true
@@ -331,14 +348,15 @@ class MainActivity : Activity() {
 
         // Section label
         countLabel = TextView(this).apply {
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(Color.parseColor("#E05A6D"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            letterSpacing = 0.05f
             setPadding(
                 UiHelpers.dp(this@MainActivity, 18),
                 UiHelpers.dp(this@MainActivity, 2),
                 UiHelpers.dp(this@MainActivity, 18),
-                UiHelpers.dp(this@MainActivity, 6)
+                UiHelpers.dp(this@MainActivity, 8)
             )
         }
         mainCol.addView(countLabel)
@@ -355,11 +373,15 @@ class MainActivity : Activity() {
                 UiHelpers.dp(this@MainActivity, 12),
                 UiHelpers.dp(this@MainActivity, 2),
                 UiHelpers.dp(this@MainActivity, 12),
-                UiHelpers.dp(this@MainActivity, 92)
+                UiHelpers.dp(this@MainActivity, 100)
             )
         }
         clipsContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            )
         }
         scroll.addView(clipsContainer)
         mainCol.addView(scroll)
@@ -376,7 +398,7 @@ class MainActivity : Activity() {
                 UiHelpers.dp(this@MainActivity, 14),
                 0,
                 UiHelpers.dp(this@MainActivity, 14),
-                UiHelpers.dp(this@MainActivity, 14)
+                UiHelpers.dp(this@MainActivity, 16)
             )
         }
 
@@ -384,15 +406,18 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             val padH = UiHelpers.dp(this@MainActivity, 12)
             val padV = UiHelpers.dp(this@MainActivity, 10)
-            setPadding(padH, padV, padH, padV)
-            background = UiHelpers.roundedBg(
-                Color.parseColor("#F0131826"),
-                18f,
+            setPadding(padH, padV, padH, padV + UiHelpers.dp(this@MainActivity, 4))
+            background = UiHelpers.raised3dBg(
                 this@MainActivity,
-                Color.parseColor("#FF5E3A"),
-                1
+                topHex = "#1E0B10",
+                bottomHex = "#110609",
+                lipHex = "#5A0412",
+                strokeHex = "#EF233C",
+                radiusDp = 18f,
+                depthDp = 4,
+                strokeWidthDp = 1
             )
-            elevation = UiHelpers.dp(this@MainActivity, 10).toFloat()
+            elevation = UiHelpers.dp(this@MainActivity, 12).toFloat()
         }
 
         val playerTop = LinearLayout(this).apply {
@@ -401,8 +426,8 @@ class MainActivity : Activity() {
         }
         playerThumb = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            setImageResource(R.drawable.ic_mic)
-            background = UiHelpers.roundedBg(Color.parseColor("#1B2235"), 10f, this@MainActivity)
+            setImageResource(R.drawable.ic_tomioka_logo)
+            background = UiHelpers.roundedBg(Color.parseColor("#000000"), 10f, this@MainActivity, Color.parseColor("#EF233C"), 1)
             clipToOutline = true
             layoutParams = LinearLayout.LayoutParams(
                 UiHelpers.dp(this@MainActivity, 40),
@@ -423,7 +448,7 @@ class MainActivity : Activity() {
             ellipsize = TextUtils.TruncateAt.END
         }
         playerTimer = TextView(this).apply {
-            setTextColor(Color.parseColor("#FF8A65"))
+            setTextColor(Color.parseColor("#FF4D6D"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.MONOSPACE
         }
@@ -431,19 +456,18 @@ class MainActivity : Activity() {
         playerTextCol.addView(playerTimer)
         playerTop.addView(playerTextCol)
 
-        val stopIconBtn = UiHelpers.makeIconButton(
+        val stopIconBtn = UiHelpers.make3dIconButton(
             this,
             R.drawable.ic_stop,
-            "#FF2E63",
-            "#FF5E3A",
-            sizeDp = 36,
+            primaryRed = true,
+            sizeDp = 38,
             padDp = 9
         ) {
             AudioPlayer.stop(this)
         }.apply {
             layoutParams = LinearLayout.LayoutParams(
-                UiHelpers.dp(this@MainActivity, 36),
-                UiHelpers.dp(this@MainActivity, 36)
+                UiHelpers.dp(this@MainActivity, 38),
+                UiHelpers.dp(this@MainActivity, 38)
             ).apply { marginStart = UiHelpers.dp(this@MainActivity, 8) }
         }
         playerTop.addView(stopIconBtn)
@@ -529,11 +553,8 @@ class MainActivity : Activity() {
         val bmp = store.loadCoverBitmap(clip)
         if (bmp != null) {
             playerThumb.setImageBitmap(bmp)
-            playerThumb.setPadding(0, 0, 0, 0)
         } else {
-            playerThumb.setImageResource(R.drawable.ic_mic)
-            val p = UiHelpers.dp(this, 9)
-            playerThumb.setPadding(p, p, p, p)
+            playerThumb.setImageResource(R.drawable.ic_tomioka_logo)
         }
 
         if (prevId != currentPlayingId) {
@@ -544,13 +565,7 @@ class MainActivity : Activity() {
 
     private fun refreshCardHighlight(clipId: String, active: Boolean) {
         val card = cardViews[clipId] ?: return
-        card.background = UiHelpers.roundedBg(
-            Color.parseColor(if (active) "#1B2235" else "#131826"),
-            16f,
-            this,
-            Color.parseColor(if (active) "#FF5E3A" else "#252F4A"),
-            if (active) 2 else 1
-        )
+        card.background = UiHelpers.card3dBg(this, active = active, radiusDp = 16f)
     }
 
     private fun formatClock(ms: Long): String {
@@ -563,29 +578,33 @@ class MainActivity : Activity() {
     private fun refreshStatus() {
         if (!::overlayBtn.isInitialized) return
         val ovOn = OverlayService.isRunning
-        overlayBtn.text = if (ovOn) tr("⏹ Overlay On", "⏹ ওভারলে চালু") else tr("▶ Overlay", "▶ ওভারলে")
+        overlayBtn.text = if (ovOn) tr("⏹ Overlay", "⏹ ওভারলে") else tr("▶ Overlay", "▶ ওভারলে")
         overlayBtn.background = if (ovOn) {
-            UiHelpers.gradientBg("#EF4444", "#DC2626", 12f, this)
+            UiHelpers.raised3dBg(
+                this,
+                topHex = "#451018",
+                bottomHex = "#24080C",
+                lipHex = "#100305",
+                strokeHex = "#FF334B",
+                radiusDp = 13f,
+                depthDp = 4,
+                strokeWidthDp = 2
+            )
         } else {
-            UiHelpers.gradientBg("#FF5E3A", "#FF2E63", 12f, this)
+            UiHelpers.red3dBg(this, 13f)
         }
 
         val injOn = InjectorManager.isRunning(this)
-        injectBtn.text = if (injOn) tr("🎙 Mic ON", "🎙 মাইক চালু") else tr("Mic Off", "মাইক বন্ধ")
-        injectBtn.setTextColor(Color.parseColor(if (injOn) "#FFFFFF" else "#E2E8F0"))
-        injectBtn.background = if (injOn) {
-            UiHelpers.gradientBg("#2563EB", "#1D4ED8", 12f, this)
-        } else {
-            UiHelpers.roundedBg(Color.parseColor("#1B2235"), 12f, this, Color.parseColor("#374569"))
-        }
+        injectBtn.text = if (injOn) tr("Mic ON", "মাইক চালু") else tr("Mic Off", "মাইক বন্ধ")
+        injectBtn.background = if (injOn) UiHelpers.red3dBg(this, 13f) else UiHelpers.dark3dBg(this, 13f)
 
         modePill.text = if (injOn) "MIC" else "SPK"
-        modePill.setTextColor(Color.parseColor(if (injOn) "#34D399" else "#94A3B8"))
+        modePill.setTextColor(Color.parseColor(if (injOn) "#FFFFFF" else "#FF4D6D"))
         modePill.background = UiHelpers.roundedBg(
-            Color.parseColor(if (injOn) "#2210B981" else "#1B2235"),
+            Color.parseColor(if (injOn) "#C9122B" else "#26090E"),
             20f,
             this,
-            Color.parseColor(if (injOn) "#10B981" else "#252F4A")
+            Color.parseColor(if (injOn) "#FF6B81" else "#7A1626")
         )
     }
 
@@ -610,25 +629,27 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 val pad = UiHelpers.dp(this@MainActivity, 28)
-                setPadding(pad, pad, pad, pad)
-                background = UiHelpers.roundedBg(Color.parseColor("#131826"), 18f, this@MainActivity, Color.parseColor("#252F4A"))
+                setPadding(pad, pad, pad, pad + UiHelpers.dp(this@MainActivity, 4))
+                background = UiHelpers.card3dBg(this@MainActivity, active = false, radiusDp = 18f)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = UiHelpers.dp(this@MainActivity, 12) }
+                ).apply { topMargin = UiHelpers.dp(this@MainActivity, 10) }
             }
             emptyBox.addView(ImageView(this).apply {
-                setImageResource(R.drawable.ic_mic)
-                alpha = 0.45f
-                layoutParams = LinearLayout.LayoutParams(UiHelpers.dp(this@MainActivity, 44), UiHelpers.dp(this@MainActivity, 44))
+                setImageResource(R.drawable.ic_tomioka_logo)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                background = UiHelpers.roundedBg(Color.parseColor("#000000"), 14f, this@MainActivity, Color.parseColor("#7A1626"), 1)
+                clipToOutline = true
+                layoutParams = LinearLayout.LayoutParams(UiHelpers.dp(this@MainActivity, 58), UiHelpers.dp(this@MainActivity, 58))
             })
-            emptyBox.addView(UiHelpers.spacer(this, 10))
+            emptyBox.addView(UiHelpers.spacer(this, 12))
             emptyBox.addView(TextView(this).apply {
                 text = tr(
                     "No voices yet.\nTap \"+ Add\" to import audio or video.",
                     "এখনো কোনো ভয়েস নেই।\nঅডিও বা ভিডিও যোগ করতে \"+ যোগ\" চাপুন।"
                 )
-                setTextColor(Color.parseColor("#94A3B8"))
+                setTextColor(Color.parseColor("#9E9EA8"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 gravity = Gravity.CENTER
             })
@@ -636,7 +657,7 @@ class MainActivity : Activity() {
             return
         }
 
-        // Build 2-column grid rows
+        // Fixed bug: use WRAP_CONTENT (never MATCH_PARENT) inside ScrollView row so cards always render!
         val gap = UiHelpers.dp(this, 10)
         var i = 0
         while (i < clips.size) {
@@ -649,23 +670,22 @@ class MainActivity : Activity() {
             }
 
             val left = buildGridCard(clips[i]).apply {
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     .apply { marginEnd = gap / 2 }
             }
             row.addView(left)
 
             if (i + 1 < clips.size) {
                 val right = buildGridCard(clips[i + 1]).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                         .apply { marginStart = gap / 2 }
                 }
                 row.addView(right)
             } else {
-                val spacer = View(this).apply {
+                row.addView(View(this).apply {
                     layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
                         .apply { marginStart = gap / 2 }
-                }
-                row.addView(spacer)
+                })
             }
 
             clipsContainer.addView(row)
@@ -678,14 +698,9 @@ class MainActivity : Activity() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val p = UiHelpers.dp(this@MainActivity, 8)
-            setPadding(p, p, p, UiHelpers.dp(this@MainActivity, 10))
-            background = UiHelpers.roundedBg(
-                Color.parseColor(if (isActive) "#1B2235" else "#131826"),
-                16f,
-                this@MainActivity,
-                Color.parseColor(if (isActive) "#FF5E3A" else "#252F4A"),
-                if (isActive) 2 else 1
-            )
+            setPadding(p, p, p, UiHelpers.dp(this@MainActivity, 14))
+            background = UiHelpers.card3dBg(this@MainActivity, active = isActive, radiusDp = 16f)
+            elevation = UiHelpers.dp(this@MainActivity, 4).toFloat()
             isClickable = true
             isFocusable = true
             UiHelpers.addPressAnimation(this)
@@ -699,13 +714,13 @@ class MainActivity : Activity() {
         }
         cardViews[clip.id] = card
 
-        // Cover photo area
+        // Cover photo box
         val coverFrame = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                UiHelpers.dp(this@MainActivity, 128)
+                UiHelpers.dp(this@MainActivity, 132)
             )
-            background = UiHelpers.roundedBg(Color.parseColor("#0D1224"), 12f, this@MainActivity)
+            background = UiHelpers.roundedBg(Color.parseColor("#0B0709"), 12f, this@MainActivity, Color.parseColor("#3B131A"), 1)
             clipToOutline = true
         }
 
@@ -720,17 +735,19 @@ class MainActivity : Activity() {
                 )
             })
         } else {
-            val (bgHex, _) = UiHelpers.categoryColor(clip.category)
             coverFrame.background = UiHelpers.gradientBg(
-                bgHex,
-                "#0D1224",
+                "#240A10",
+                "#0A0608",
                 12f,
                 this,
-                orientation = android.graphics.drawable.GradientDrawable.Orientation.TL_BR
+                Color.parseColor("#3B131A"),
+                1,
+                GradientDrawable.Orientation.TL_BR
             )
             coverFrame.addView(ImageView(this).apply {
                 setImageResource(R.drawable.ic_mic)
-                alpha = 0.7f
+                setColorFilter(Color.parseColor("#EF233C"))
+                alpha = 0.85f
                 layoutParams = FrameLayout.LayoutParams(
                     UiHelpers.dp(this@MainActivity, 40),
                     UiHelpers.dp(this@MainActivity, 40),
@@ -739,12 +756,12 @@ class MainActivity : Activity() {
             })
         }
 
-        // Edit / Cover button (top-right corner of cover)
+        // Top-right 3-dot edit / cover photo button on every card
         val moreBtn = ImageView(this).apply {
             setImageResource(R.drawable.ic_more)
             val pad = UiHelpers.dp(this@MainActivity, 5)
             setPadding(pad, pad, pad, pad)
-            background = UiHelpers.roundedBg(Color.parseColor("#B3090B12"), 14f, this@MainActivity)
+            background = UiHelpers.roundedBg(Color.parseColor("#CC0A0406"), 14f, this@MainActivity, Color.parseColor("#7A1626"), 1)
             isClickable = true
             isFocusable = true
             setOnClickListener { showClipOptionsDialog(clip) }
@@ -758,14 +775,14 @@ class MainActivity : Activity() {
             marginEnd = UiHelpers.dp(this@MainActivity, 6)
         })
 
-        // Duration pill (bottom-right of cover)
+        // Bottom-right duration badge
         val durBadge = TextView(this).apply {
             text = formatClock(clip.durationMs)
             setTextColor(Color.parseColor("#F8FAFC"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             typeface = Typeface.MONOSPACE
             setPadding(UiHelpers.dp(this@MainActivity, 6), UiHelpers.dp(this@MainActivity, 2), UiHelpers.dp(this@MainActivity, 6), UiHelpers.dp(this@MainActivity, 2))
-            background = UiHelpers.roundedBg(Color.parseColor("#BF090B12"), 8f, this@MainActivity)
+            background = UiHelpers.roundedBg(Color.parseColor("#CC0A0406"), 8f, this@MainActivity, Color.parseColor("#EF233C"), 1)
         }
         coverFrame.addView(durBadge, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -778,7 +795,7 @@ class MainActivity : Activity() {
 
         card.addView(coverFrame)
 
-        // Title directly below cover image
+        // Title directly below cover photo
         card.addView(TextView(this).apply {
             text = clip.name
             setTextColor(Color.parseColor("#F8FAFC"))
@@ -804,20 +821,20 @@ class MainActivity : Activity() {
         val isBn = Strings.isBn(this)
 
         val items = arrayOf(
-            if (injOn) tr("🎙 Stop Mic Injection", "🎙 মাইক ইনজেকশন বন্ধ করুন")
-            else tr("🎙 Start Mic Injection", "🎙 মাইক ইনজেকশন চালু করুন"),
-            if (ovOn) tr("⏹ Stop Floating Overlay", "⏹ ওভারলে বন্ধ করুন")
-            else tr("▶ Start Floating Overlay", "▶ ওভারলে চালু করুন"),
-            tr("🛡 Shizuku Permission", "🛡 Shizuku পারমিশন"),
-            tr("🩺 Root & Shizuku Diagnostics", "🩺 Root ও Shizuku ডায়াগনস্টিক"),
-            tr("🔊 Sound Gain (${AudioPlayer.getGainPercent(this)}%)", "🔊 সাউন্ড গেইন (${AudioPlayer.getGainPercent(this)}%)"),
-            tr("⬆ Import Backup (.zip)", "⬆ ব্যাকআপ ইমপোর্ট (.zip)"),
-            tr("⬇ Export Backup (.zip)", "⬇ ব্যাকআপ এক্সপোর্ট (.zip)"),
-            if (isBn) "🌐 Language: বাংলা → English" else "🌐 Language: English → বাংলা"
+            if (injOn) tr("Stop Mic Injection", "মাইক ইনজেকশন বন্ধ করুন")
+            else tr("Start Mic Injection", "মাইক ইনজেকশন চালু করুন"),
+            if (ovOn) tr("Stop Floating Overlay", "ওভারলে বন্ধ করুন")
+            else tr("Start Floating Overlay", "ওভারলে চালু করুন"),
+            tr("Shizuku Permission", "Shizuku পারমিশন"),
+            tr("Root & Shizuku Diagnostics", "Root ও Shizuku ডায়াগনস্টিক"),
+            tr("Sound Gain (${AudioPlayer.getGainPercent(this)}%)", "সাউন্ড গেইন (${AudioPlayer.getGainPercent(this)}%)"),
+            tr("Import Backup (.zip)", "ব্যাকআপ ইমপোর্ট (.zip)"),
+            tr("Export Backup (.zip)", "ব্যাকআপ এক্সপোর্ট (.zip)"),
+            if (isBn) "Language: বাংলা → English" else "Language: English → বাংলা"
         )
 
         AlertDialog.Builder(this)
-            .setTitle(tr("Settings & Tools", "সেটিংস ও টুলস"))
+            .setTitle(tr("Tomioka VOiz Menu", "Tomioka VOiz মেনু"))
             .setItems(items) { _, which ->
                 when (which) {
                     0 -> toggleInjector()
@@ -851,7 +868,7 @@ class MainActivity : Activity() {
             setPadding(0, 0, 0, UiHelpers.dp(this@MainActivity, 10))
         }
         val seek = SeekBar(this).apply {
-            max = 225 // 25..250
+            max = 225
             progress = (current - 25).coerceIn(0, 225)
             progressDrawable = getDrawable(R.drawable.bg_seekbar)
             thumb = getDrawable(R.drawable.bg_seekbar_thumb)
@@ -879,16 +896,16 @@ class MainActivity : Activity() {
         val hasCover = !clip.coverFileName.isNullOrBlank()
         val opts = if (hasCover) {
             arrayOf(
-                tr("🖼 Change Cover Photo", "🖼 কভার ফটো পরিবর্তন করুন"),
-                tr("✖ Remove Cover Photo", "✖ কভার ফটো সরান"),
-                tr("✎ Rename / Category", "✎ নাম / ক্যাটাগরি এডিট করুন"),
-                tr("🗑 Delete Clip", "🗑 ক্লিপ মুছুন")
+                tr("Change Cover Photo", "কভার ফটো পরিবর্তন করুন"),
+                tr("Remove Cover Photo", "কভার ফটো সরান"),
+                tr("Rename / Category", "নাম / ক্যাটাগরি এডিট করুন"),
+                tr("Delete Clip", "ক্লিপ মুছুন")
             )
         } else {
             arrayOf(
-                tr("🖼 Add Cover Photo", "🖼 কভার ফটো যোগ করুন"),
-                tr("✎ Rename / Category", "✎ নাম / ক্যাটাগরি এডিট করুন"),
-                tr("🗑 Delete Clip", "🗑 ক্লিপ মুছুন")
+                tr("Add Cover Photo", "কভার ফটো যোগ করুন"),
+                tr("Rename / Category", "নাম / ক্যাটাগরি এডিট করুন"),
+                tr("Delete Clip", "ক্লিপ মুছুন")
             )
         }
 
@@ -996,7 +1013,7 @@ class MainActivity : Activity() {
             }
             InjectorManager.hasShizukuPermission() -> {
                 InjectorManager.bindShizukuService()
-                toast(tr("Shizuku is ready ✅", "Shizuku তৈরি আছে ✅"))
+                toast(tr("Shizuku is ready", "Shizuku তৈরি আছে"))
                 refreshStatus()
             }
             else -> InjectorManager.requestShizukuPermission()
@@ -1083,7 +1100,7 @@ class MainActivity : Activity() {
                         runCatching { store.setCoverImage(clipId, uri) }
                             .onSuccess {
                                 runOnUiThread {
-                                    toast(tr("Cover photo updated ✅", "কভার ফটো সেট হয়েছে ✅"))
+                                    toast(tr("Cover photo updated", "কভার ফটো সেট হয়েছে"))
                                     renderGrid()
                                     OverlayService.sendAction(this, OverlayService.ACTION_REFRESH)
                                 }
@@ -1102,7 +1119,7 @@ class MainActivity : Activity() {
                         runCatching { store.importBackupZip(uri) }
                             .onSuccess { count ->
                                 runOnUiThread {
-                                    toast(tr("Imported $count clip(s) ✅", "$count টি ভয়েস ইমপোর্ট হয়েছে ✅"))
+                                    toast(tr("Imported $count clip(s)", "$count টি ভয়েস ইমপোর্ট হয়েছে"))
                                     renderGrid()
                                     OverlayService.sendAction(this, OverlayService.ACTION_REFRESH)
                                 }
@@ -1128,7 +1145,7 @@ class MainActivity : Activity() {
             setText(suggested)
         }
         val catEt = EditText(this).apply {
-            hint = tr("Category (e.g. Funny, Pro)", "ক্যাটাগরি (যেমন: ফানি)")
+            hint = tr("Category", "ক্যাটাগরি")
             setText(tr("General", "সাধারণ"))
         }
         box.addView(nameEt)
@@ -1145,7 +1162,7 @@ class MainActivity : Activity() {
                     runCatching { store.importMedia(uri, name, cat) }
                         .onSuccess { clip ->
                             runOnUiThread {
-                                toast(tr("Added: ${clip.name} ✅", "যোগ হয়েছে: ${clip.name} ✅"))
+                                toast(tr("Added: ${clip.name}", "যোগ হয়েছে: ${clip.name}"))
                                 renderGrid()
                                 OverlayService.sendAction(this, OverlayService.ACTION_REFRESH)
                             }

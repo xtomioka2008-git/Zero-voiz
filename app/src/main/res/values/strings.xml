@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">FF VOICE</string>
+    <string name="app_name">Tomioka VOiz</string>
     <string name="app_subtitle">Offline • No AI or Login</string>
     <string name="notif_channel_name">Overlay Service</string>
-    <string name="notif_title">FF VOICE is running</string>
+    <string name="notif_title">Tomioka VOiz is running</string>
     <string name="notif_text">Tap the floating bubble to open soundboard</string>
     <string name="notif_stop">Stop</string>
     <string name="notif_toggle">Panel</string>

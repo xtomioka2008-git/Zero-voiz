@@ -46,11 +46,11 @@ import kotlin.math.abs
 class OverlayService : Service() {
 
     companion object {
-        const val ACTION_TOGGLE = "com.ffvoice.local.TOGGLE"
-        const val ACTION_STOP_AUDIO = "com.ffvoice.local.STOP_AUDIO"
-        const val ACTION_CLOSE = "com.ffvoice.local.CLOSE"
-        const val ACTION_REFRESH = "com.ffvoice.local.REFRESH"
-        private const val CHANNEL_ID = "ffvoice_overlay"
+        const val ACTION_TOGGLE = "com.tomioka.voiz.TOGGLE"
+        const val ACTION_STOP_AUDIO = "com.tomioka.voiz.STOP_AUDIO"
+        const val ACTION_CLOSE = "com.tomioka.voiz.CLOSE"
+        const val ACTION_REFRESH = "com.tomioka.voiz.REFRESH"
+        private const val CHANNEL_ID = "tomioka_voiz_overlay"
         private const val NOTIF_ID = 1001
 
         @Volatile var isRunning: Boolean = false
@@ -174,8 +174,9 @@ class OverlayService : Service() {
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
+    /** Floating bubble using Tomioka avatar logo with glowing red 3D ring. */
     private fun createBubble() {
-        val size = UiHelpers.dp(this, 56)
+        val size = UiHelpers.dp(this, 58)
         val params = WindowManager.LayoutParams(
             size,
             size,
@@ -189,20 +190,18 @@ class OverlayService : Service() {
         }
 
         val frame = FrameLayout(this).apply {
-            background = UiHelpers.gradientBg(
-                "#FF5E3A",
-                "#FF2E63",
-                28f,
+            background = UiHelpers.roundedBg(
+                Color.parseColor("#000000"),
+                29f,
                 this@OverlayService,
-                Color.parseColor("#FFFFFF"),
-                2,
-                GradientDrawable.Orientation.TL_BR
+                Color.parseColor("#EF233C"),
+                2
             )
-            elevation = UiHelpers.dp(this@OverlayService, 8).toFloat()
+            elevation = UiHelpers.dp(this@OverlayService, 10).toFloat()
+            clipToOutline = true
             val icon = ImageView(this@OverlayService).apply {
-                setImageResource(R.drawable.ic_mic)
-                val pad = UiHelpers.dp(this@OverlayService, 14)
-                setPadding(pad, pad, pad, pad)
+                setImageResource(R.drawable.ic_tomioka_logo)
+                scaleType = ImageView.ScaleType.CENTER_CROP
             }
             addView(icon, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -218,7 +217,7 @@ class OverlayService : Service() {
     }
 
     private fun createPanel() {
-        val width = UiHelpers.dp(this, 296)
+        val width = UiHelpers.dp(this, 304)
         val params = WindowManager.LayoutParams(
             width,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -227,81 +226,98 @@ class OverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = UiHelpers.dp(this@OverlayService, 90)
+            y = UiHelpers.dp(this@OverlayService, 88)
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
         }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val pad = UiHelpers.dp(this@OverlayService, 10)
-            setPadding(pad, pad, pad, pad)
-            background = UiHelpers.roundedBg(
-                Color.parseColor("#ED090B12"),
-                18f,
+            setPadding(pad, pad, pad, pad + UiHelpers.dp(this@OverlayService, 4))
+            background = UiHelpers.raised3dBg(
                 this@OverlayService,
-                Color.parseColor("#252F4A"),
-                1
+                topHex = "#F7120A0D",
+                bottomHex = "#F7070608",
+                lipHex = "#5A0412",
+                strokeHex = "#DC2626",
+                radiusDp = 18f,
+                depthDp = 4,
+                strokeWidthDp = 1
             )
-            elevation = UiHelpers.dp(this@OverlayService, 10).toFloat()
+            elevation = UiHelpers.dp(this@OverlayService, 12).toFloat()
             visibility = View.GONE
         }
 
-        // Header bar: FF VOICE + Mic Injection button right beside it + minimize + close
+        // Header bar: logo + Tomioka VOiz + Mic Injection button + minimize + close
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(UiHelpers.dp(this@OverlayService, 4), 0, 0, UiHelpers.dp(this@OverlayService, 8))
+            setPadding(UiHelpers.dp(this@OverlayService, 2), 0, 0, UiHelpers.dp(this@OverlayService, 8))
         }
-        val title = TextView(this).apply {
-            text = "⠿ FF VOICE"
-            setTextColor(Color.parseColor("#F8FAFC"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
-            setPadding(0, 0, UiHelpers.dp(this@OverlayService, 8), 0)
-        }
-        header.addView(title)
 
-        // Mic Injection toggle button directly next to FF VOICE
+        val miniLogo = FrameLayout(this).apply {
+            background = UiHelpers.roundedBg(Color.parseColor("#000000"), 8f, this@OverlayService, Color.parseColor("#EF233C"), 1)
+            clipToOutline = true
+            layoutParams = LinearLayout.LayoutParams(
+                UiHelpers.dp(this@OverlayService, 26),
+                UiHelpers.dp(this@OverlayService, 26)
+            ).apply { marginEnd = UiHelpers.dp(this@OverlayService, 6) }
+        }
+        miniLogo.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_tomioka_logo)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+        })
+        header.addView(miniLogo)
+
+        header.addView(TextView(this).apply {
+            text = "Tomioka VOiz"
+            setTextColor(Color.parseColor("#F8FAFC"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+            setPadding(0, 0, UiHelpers.dp(this@OverlayService, 6), 0)
+        })
+
+        // Mic Injection toggle button directly next to Tomioka VOiz
         val injBtn = TextView(this).apply {
-            textSize = 11f
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             gravity = Gravity.CENTER
             setPadding(
-                UiHelpers.dp(this@OverlayService, 9),
+                UiHelpers.dp(this@OverlayService, 8),
                 UiHelpers.dp(this@OverlayService, 5),
-                UiHelpers.dp(this@OverlayService, 9),
-                UiHelpers.dp(this@OverlayService, 5)
+                UiHelpers.dp(this@OverlayService, 8),
+                UiHelpers.dp(this@OverlayService, 7)
             )
             isClickable = true
             isFocusable = true
+            UiHelpers.addPressAnimation(this)
             setOnClickListener { toggleInjectorFromOverlay() }
         }
         injectToggleBtn = injBtn
         header.addView(injBtn)
 
-        val flexSpace = View(this).apply {
+        header.addView(View(this).apply {
             layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
-        }
-        header.addView(flexSpace)
+        })
 
-        val hideBtn = UiHelpers.makeButton(this, "−", "#1B2235", "#F8FAFC", "#252F4A", 14f) {
+        val hideBtn = UiHelpers.make3dButton(this, "−", primaryRed = false, textSizeSp = 13f, radiusDp = 9f) {
             togglePanel()
         }.apply {
             layoutParams = LinearLayout.LayoutParams(
                 UiHelpers.dp(this@OverlayService, 30),
-                UiHelpers.dp(this@OverlayService, 28)
+                UiHelpers.dp(this@OverlayService, 30)
             ).apply { marginEnd = UiHelpers.dp(this@OverlayService, 5) }
-            setPadding(0, 0, 0, 0)
+            setPadding(0, 0, 0, UiHelpers.dp(this@OverlayService, 2))
         }
-        val closeBtn = UiHelpers.makeButton(this, "✕", "#3B1818", "#FCA5A5", "#5C2222", 11.5f) {
+        val closeBtn = UiHelpers.make3dButton(this, "✕", primaryRed = true, textSizeSp = 11f, radiusDp = 9f) {
             AudioPlayer.stop(this)
             stopSelf()
         }.apply {
             layoutParams = LinearLayout.LayoutParams(
                 UiHelpers.dp(this@OverlayService, 30),
-                UiHelpers.dp(this@OverlayService, 28)
+                UiHelpers.dp(this@OverlayService, 30)
             )
-            setPadding(0, 0, 0, 0)
+            setPadding(0, 0, 0, UiHelpers.dp(this@OverlayService, 2))
         }
         header.addView(hideBtn)
         header.addView(closeBtn)
@@ -311,7 +327,7 @@ class OverlayService : Service() {
         // Search input
         val search = EditText(this).apply {
             hint = tr("Search voice...", "ভয়েস খুঁজুন...")
-            setHintTextColor(Color.parseColor("#64748B"))
+            setHintTextColor(Color.parseColor("#6E6366"))
             setTextColor(Color.parseColor("#F8FAFC"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             isSingleLine = true
@@ -322,10 +338,10 @@ class OverlayService : Service() {
                 UiHelpers.dp(this@OverlayService, 7)
             )
             background = UiHelpers.roundedBg(
-                Color.parseColor("#131826"),
+                Color.parseColor("#140D10"),
                 10f,
                 this@OverlayService,
-                Color.parseColor("#252F4A")
+                Color.parseColor("#4D151E")
             )
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -340,11 +356,11 @@ class OverlayService : Service() {
         root.addView(search)
         root.addView(UiHelpers.spacer(this, 8))
 
-        // Scrollable 2-column grid of cover photo cards
+        // Scrollable 2-column grid of 3D cover photo cards
         val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                UiHelpers.dp(this@OverlayService, 250)
+                UiHelpers.dp(this@OverlayService, 248)
             )
         }
         val list = LinearLayout(this).apply {
@@ -355,18 +371,17 @@ class OverlayService : Service() {
         root.addView(scroll)
         root.addView(UiHelpers.spacer(this, 8))
 
-        // Footer buttons
+        // Footer 3D buttons
         val footer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
-        val stopAudioBtn = UiHelpers.makeButton(this, tr("⏹ Stop", "⏹ থামান"), "#1B2235", "#F8FAFC", "#374569", 12f) {
+        val stopAudioBtn = UiHelpers.make3dButton(this, tr("⏹ Stop", "⏹ থামান"), primaryRed = false, textSizeSp = 12f) {
             AudioPlayer.stop(this)
         }.apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 .apply { marginEnd = UiHelpers.dp(this@OverlayService, 6) }
-            setPadding(0, UiHelpers.dp(this@OverlayService, 8), 0, UiHelpers.dp(this@OverlayService, 8))
         }
-        val openAppBtn = UiHelpers.makeGradientButton(this, tr("Open App", "অ্যাপ খুলুন"), "#FF5E3A", "#FF2E63", textSizeSp = 12f) {
+        val openAppBtn = UiHelpers.make3dButton(this, tr("Open App", "অ্যাপ খুলুন"), primaryRed = true, textSizeSp = 12f) {
             togglePanel()
             val launch = Intent(this, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -374,7 +389,6 @@ class OverlayService : Service() {
             startActivity(launch)
         }.apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            setPadding(0, UiHelpers.dp(this@OverlayService, 8), 0, UiHelpers.dp(this@OverlayService, 8))
         }
         stopAudioBtnRef = stopAudioBtn
         openAppBtnRef = openAppBtn
@@ -389,13 +403,9 @@ class OverlayService : Service() {
         refreshList()
     }
 
-    /**
-     * Dynamic floating audio bar displayed at bottom-center (both portrait and landscape)
-     * whenever a voice clip is playing. Automatically hides when stopped.
-     */
     private fun createMiniPlayer() {
         val params = WindowManager.LayoutParams(
-            UiHelpers.dp(this, 280),
+            UiHelpers.dp(this, 290),
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
@@ -409,13 +419,16 @@ class OverlayService : Service() {
             orientation = LinearLayout.VERTICAL
             val padH = UiHelpers.dp(this@OverlayService, 10)
             val padV = UiHelpers.dp(this@OverlayService, 8)
-            setPadding(padH, padV, padH, padV)
-            background = UiHelpers.roundedBg(
-                Color.parseColor("#EB090B12"),
-                16f,
+            setPadding(padH, padV, padH, padV + UiHelpers.dp(this@OverlayService, 4))
+            background = UiHelpers.raised3dBg(
                 this@OverlayService,
-                Color.parseColor("#FF5E3A"),
-                1
+                topHex = "#F51E0B10",
+                bottomHex = "#F5110609",
+                lipHex = "#5A0412",
+                strokeHex = "#EF233C",
+                radiusDp = 16f,
+                depthDp = 4,
+                strokeWidthDp = 1
             )
             elevation = UiHelpers.dp(this@OverlayService, 12).toFloat()
             visibility = View.GONE
@@ -427,8 +440,8 @@ class OverlayService : Service() {
         }
         val thumb = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            setImageResource(R.drawable.ic_mic)
-            background = UiHelpers.roundedBg(Color.parseColor("#1B2235"), 8f, this@OverlayService)
+            setImageResource(R.drawable.ic_tomioka_logo)
+            background = UiHelpers.roundedBg(Color.parseColor("#000000"), 8f, this@OverlayService, Color.parseColor("#EF233C"), 1)
             clipToOutline = true
             layoutParams = LinearLayout.LayoutParams(
                 UiHelpers.dp(this@OverlayService, 34),
@@ -450,7 +463,7 @@ class OverlayService : Service() {
             ellipsize = TextUtils.TruncateAt.END
         }
         val timerTv = TextView(this).apply {
-            setTextColor(Color.parseColor("#FF8A65"))
+            setTextColor(Color.parseColor("#FF4D6D"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             typeface = Typeface.MONOSPACE
         }
@@ -460,19 +473,18 @@ class OverlayService : Service() {
         textCol.addView(timerTv)
         top.addView(textCol)
 
-        val stopBtn = UiHelpers.makeIconButton(
+        val stopBtn = UiHelpers.make3dIconButton(
             this,
             R.drawable.ic_stop,
-            "#FF2E63",
-            "#FF5E3A",
-            sizeDp = 30,
+            primaryRed = true,
+            sizeDp = 32,
             padDp = 7
         ) {
             AudioPlayer.stop(this)
         }.apply {
             layoutParams = LinearLayout.LayoutParams(
-                UiHelpers.dp(this@OverlayService, 30),
-                UiHelpers.dp(this@OverlayService, 30)
+                UiHelpers.dp(this@OverlayService, 32),
+                UiHelpers.dp(this@OverlayService, 32)
             ).apply { marginStart = UiHelpers.dp(this@OverlayService, 6) }
         }
         top.addView(stopBtn)
@@ -530,11 +542,8 @@ class OverlayService : Service() {
         val bmp = store.loadCoverBitmap(clip)
         if (bmp != null) {
             miniThumb?.setImageBitmap(bmp)
-            miniThumb?.setPadding(0, 0, 0, 0)
         } else {
-            miniThumb?.setImageResource(R.drawable.ic_mic)
-            val p = UiHelpers.dp(this, 7)
-            miniThumb?.setPadding(p, p, p, p)
+            miniThumb?.setImageResource(R.drawable.ic_tomioka_logo)
         }
     }
 
@@ -547,9 +556,7 @@ class OverlayService : Service() {
         if (injectingBusy) return
         injectingBusy = true
         val running = InjectorManager.isRunning(this)
-        mainHandler.post {
-            injectToggleBtn?.text = "..."
-        }
+        mainHandler.post { injectToggleBtn?.text = "..." }
         thread {
             val msg = if (running) {
                 InjectorManager.stopInjector(this)
@@ -576,19 +583,17 @@ class OverlayService : Service() {
         val btn = injectToggleBtn ?: return
         val on = InjectorManager.isRunning(this)
         mainHandler.post {
-            btn.text = if (on) tr("🎙 MIC ON", "🎙 মাইক চালু") else tr("🎙 Inject", "🎙 ইনজেক্ট")
-            btn.setTextColor(Color.parseColor(if (on) "#FFFFFF" else "#CBD5E1"))
-            btn.background = if (on) {
-                UiHelpers.gradientBg("#10B981", "#059669", 10f, this)
-            } else {
-                UiHelpers.roundedBg(Color.parseColor("#1B2235"), 10f, this, Color.parseColor("#374569"))
-            }
+            btn.text = if (on) tr("MIC ON", "মাইক চালু") else tr("Inject", "ইনজেক্ট")
+            btn.setTextColor(Color.parseColor("#FFFFFF"))
+            btn.background = if (on) UiHelpers.red3dBg(this, 9f, 3) else UiHelpers.dark3dBg(this, 9f, 3)
         }
     }
 
     private fun togglePanel() {
         panelVisible = !panelVisible
         panelView?.visibility = if (panelVisible) View.VISIBLE else View.GONE
+        // Hide the floating bubble while the panel is open so it doesn't show behind the card
+        bubbleView?.visibility = if (panelVisible) View.GONE else View.VISIBLE
         if (panelVisible) {
             refreshLabels()
             refreshInjectBadge()
@@ -608,10 +613,10 @@ class OverlayService : Service() {
         if (clips.isEmpty()) {
             val empty = TextView(this).apply {
                 text = tr(
-                    "No voices yet.\nAdd clips from the main app.",
-                    "কোনো ভয়েস নেই।\nমূল অ্যাপ থেকে অডিও যোগ করুন।"
+                    "No voices yet.\nAdd clips from Tomioka VOiz.",
+                    "কোনো ভয়েস নেই।\nTomioka VOiz অ্যাপ থেকে যোগ করুন।"
                 )
-                setTextColor(Color.parseColor("#94A3B8"))
+                setTextColor(Color.parseColor("#9E9EA8"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 gravity = Gravity.CENTER
                 setPadding(0, UiHelpers.dp(this@OverlayService, 24), 0, UiHelpers.dp(this@OverlayService, 24))
@@ -620,7 +625,6 @@ class OverlayService : Service() {
             return
         }
 
-        // 2-column grid with cover photo + title inside overlay too
         val gap = UiHelpers.dp(this, 6)
         var i = 0
         while (i < clips.size) {
@@ -655,13 +659,8 @@ class OverlayService : Service() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val p = UiHelpers.dp(this@OverlayService, 5)
-            setPadding(p, p, p, UiHelpers.dp(this@OverlayService, 6))
-            background = UiHelpers.roundedBg(
-                Color.parseColor("#131826"),
-                12f,
-                this@OverlayService,
-                Color.parseColor("#252F4A")
-            )
+            setPadding(p, p, p, UiHelpers.dp(this@OverlayService, 9))
+            background = UiHelpers.card3dBg(this@OverlayService, active = false, radiusDp = 12f)
             isClickable = true
             isFocusable = true
             UiHelpers.addPressAnimation(this)
@@ -673,13 +672,13 @@ class OverlayService : Service() {
         val coverFrame = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                UiHelpers.dp(this@OverlayService, 72)
+                UiHelpers.dp(this@OverlayService, 74)
             )
             clipToOutline = true
         }
         val bmp = store.loadCoverBitmap(clip)
         if (bmp != null) {
-            coverFrame.background = UiHelpers.roundedBg(Color.parseColor("#0D1224"), 8f, this)
+            coverFrame.background = UiHelpers.roundedBg(Color.parseColor("#0B0709"), 8f, this)
             coverFrame.addView(ImageView(this).apply {
                 setImageBitmap(bmp)
                 scaleType = ImageView.ScaleType.CENTER_CROP
@@ -689,17 +688,19 @@ class OverlayService : Service() {
                 )
             })
         } else {
-            val (bgHex, _) = UiHelpers.categoryColor(clip.category)
             coverFrame.background = UiHelpers.gradientBg(
-                bgHex,
-                "#0D1224",
+                "#240A10",
+                "#0A0608",
                 8f,
                 this,
-                orientation = GradientDrawable.Orientation.TL_BR
+                Color.parseColor("#3B131A"),
+                1,
+                GradientDrawable.Orientation.TL_BR
             )
             coverFrame.addView(ImageView(this).apply {
                 setImageResource(R.drawable.ic_mic)
-                alpha = 0.7f
+                setColorFilter(Color.parseColor("#EF233C"))
+                alpha = 0.85f
                 layoutParams = FrameLayout.LayoutParams(
                     UiHelpers.dp(this@OverlayService, 24),
                     UiHelpers.dp(this@OverlayService, 24),
