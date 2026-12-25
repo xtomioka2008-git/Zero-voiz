@@ -30,6 +30,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.ffvoice.local.audio.AudioPlayer
+import com.ffvoice.local.data.FirebaseClient
 import com.ffvoice.local.data.VoiceStore
 import com.ffvoice.local.i18n.Strings
 import com.ffvoice.local.inject.InjectorManager
@@ -68,6 +69,9 @@ class MainActivity : Activity() {
     private var searchQuery = ""
     private var pendingCoverClipId: String? = null
     private var currentPlayingId: String? = null
+    private var welcomeShownThisSession = false
+    private var noticeShownThisSession = false
+    private var blockingDialogShowing = false
     private val cardViews = HashMap<String, LinearLayout>()
 
     private fun tr(en: String, bn: String) = Strings.t(this, en, bn)
@@ -114,6 +118,29 @@ class MainActivity : Activity() {
         requestNotifPermissionIfNeeded()
         rebuildScreen()
         AudioPlayer.addListener(playbackListener)
+
+        // Ensure user actually came through Login with a saved key
+        if (FirebaseClient.getSavedKey(this).isBlank()) {
+            redirectToLogin()
+            return
+        }
+        val showWelcome = intent.getBooleanExtra("show_welcome", false)
+        val showNotice = intent.getBooleanExtra("show_notice", false)
+        val cached = FirebaseClient.lastConfig
+        if (cached != null) {
+            if (showWelcome && !welcomeShownThisSession && cached.welcomeEnabled) {
+                welcomeShownThisSession = true
+                showWelcomeDialog(cached) {
+                    if (showNotice && !noticeShownThisSession && cached.noticeEnabled) {
+                        noticeShownThisSession = true
+                        showNoticeDialog(cached)
+                    }
+                }
+            } else if (showNotice && !noticeShownThisSession && cached.noticeEnabled) {
+                noticeShownThisSession = true
+                showNoticeDialog(cached)
+            }
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -126,6 +153,7 @@ class MainActivity : Activity() {
         refreshStatus()
         renderGrid()
         updatePlayerBar(AudioPlayer.currentState())
+        enforceOnlineAndRemoteConfig()
     }
 
     override fun onDestroy() {
@@ -830,7 +858,8 @@ class MainActivity : Activity() {
             tr("Sound Gain (${AudioPlayer.getGainPercent(this)}%)", "সাউন্ড গেইন (${AudioPlayer.getGainPercent(this)}%)"),
             tr("Import Backup (.zip)", "ব্যাকআপ ইমপোর্ট (.zip)"),
             tr("Export Backup (.zip)", "ব্যাকআপ এক্সপোর্ট (.zip)"),
-            if (isBn) "Language: বাংলা → English" else "Language: English → বাংলা"
+            if (isBn) "Language: বাংলা → English" else "Language: English → বাংলা",
+            tr("Logout Key", "লগআউট")
         )
 
         AlertDialog.Builder(this)
@@ -849,6 +878,7 @@ class MainActivity : Activity() {
                         rebuildScreen()
                         OverlayService.sendAction(this, OverlayService.ACTION_REFRESH)
                     }
+                    8 -> logoutToLogin()
                 }
             }
             .show()
@@ -1217,6 +1247,154 @@ class MainActivity : Activity() {
             }
             .setNegativeButton(tr("Cancel", "না"), null)
             .show()
+    }
+
+    private fun enforceOnlineAndRemoteConfig() {
+        if (blockingDialogShowing) return
+        if (!FirebaseClient.isOnline(this)) {
+            blockingDialogShowing = true
+            AlertDialog.Builder(this)
+                .setCancelable(false)
+                .setTitle(tr("No Internet Connection", "ইন্টারনেট সংযোগ নেই"))
+                .setMessage(
+                    tr(
+                        "Tomioka VOiz requires an active internet connection. Please turn on internet to continue.",
+                        "Tomioka VOiz একটি অনলাইন অ্যাপ। ব্যবহার করতে ইন্টারনেট চালু করুন।"
+                    )
+                )
+                .setPositiveButton(tr("Retry", "আবার চেষ্টা")) { _, _ ->
+                    blockingDialogShowing = false
+                    enforceOnlineAndRemoteConfig()
+                }
+                .setNegativeButton(tr("Exit", "বের হন")) { _, _ ->
+                    AudioPlayer.stop(this)
+                    finishAffinity()
+                }
+                .show()
+            return
+        }
+
+        val savedKey = FirebaseClient.getSavedKey(this)
+        if (savedKey.isBlank()) {
+            redirectToLogin()
+            return
+        }
+
+        thread {
+            val cfg = FirebaseClient.fetchConfig().getOrNull()
+            if (cfg != null && cfg.forceUpdateEnabled &&
+                (cfg.latestVersionCode <= 0 || cfg.latestVersionCode > BuildConfig.VERSION_CODE)
+            ) {
+                runOnUiThread {
+                    if (!isFinishing && !blockingDialogShowing) {
+                        blockingDialogShowing = true
+                        showForceUpdateDialog(cfg)
+                    }
+                }
+                return@thread
+            }
+
+            when (val res = FirebaseClient.verifyKey(this, savedKey)) {
+                is FirebaseClient.KeyResult.Invalid -> {
+                    FirebaseClient.clearSavedKey(this)
+                    runOnUiThread {
+                        if (!isFinishing) {
+                            toast(tr(res.reasonEn, res.reasonBn))
+                            redirectToLogin()
+                        }
+                    }
+                }
+                else -> {}
+            }
+        }
+    }
+
+    private fun showForceUpdateDialog(cfg: FirebaseClient.AppConfig) {
+        val verInfo = if (cfg.latestVersionName.isNotBlank()) " (v${cfg.latestVersionName})" else ""
+        val msg = cfg.updateMessage.ifBlank {
+            tr(
+                "A mandatory update$verInfo is required to continue using Tomioka VOiz.",
+                "Tomioka VOiz ব্যবহার করতে নতুন আপডেট$verInfo দেওয়া বাধ্যতামূলক।"
+            )
+        }
+        val dlg = AlertDialog.Builder(this)
+            .setCancelable(false)
+            .setTitle(tr("Update Required$verInfo", "আপডেট আবশ্যক$verInfo"))
+            .setMessage(msg)
+            .setPositiveButton(tr("Update", "আপডেট করুন"), null)
+            .setNegativeButton(tr("Exit", "বের হন")) { _, _ ->
+                AudioPlayer.stop(this)
+                finishAffinity()
+            }
+            .create()
+        dlg.setOnShowListener {
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (cfg.updateUrl.isNotBlank()) {
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(cfg.updateUrl))) }
+                } else {
+                    toast(tr("Update link not set by Admin", "অ্যাডমিন এখনো আপডেট লিংক দেননি"))
+                }
+            }
+        }
+        dlg.setCanceledOnTouchOutside(false)
+        dlg.show()
+    }
+
+    private fun showWelcomeDialog(cfg: FirebaseClient.AppConfig, onDismiss: () -> Unit) {
+        val title = cfg.welcomeTitle.ifBlank { tr("Welcome to Tomioka VOiz!", "Tomioka VOiz-এ স্বাগতম!") }
+        val msg = cfg.welcomeMessage.ifBlank {
+            tr(
+                "Join our Telegram channel for latest voices and updates.",
+                "নতুন ভয়েস ও আপডেট পেতে আমাদের Telegram চ্যানেলে জয়েন করুন।"
+            )
+        }
+        val tgText = cfg.welcomeButtonText.ifBlank { tr("Join Telegram", "Telegram-এ জয়েন") }
+        val tgUrl = cfg.welcomeButtonUrl.ifBlank { cfg.telegramUrl }
+
+        val b = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(msg)
+            .setPositiveButton(tr("Continue", "শুরু করুন")) { _, _ -> onDismiss() }
+            .setOnCancelListener { onDismiss() }
+        if (tgUrl.startsWith("http://") || tgUrl.startsWith("https://")) {
+            b.setNeutralButton(tgText) { _, _ ->
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(tgUrl))) }
+                onDismiss()
+            }
+        }
+        b.show()
+    }
+
+    private fun showNoticeDialog(cfg: FirebaseClient.AppConfig) {
+        val title = cfg.noticeTitle.ifBlank { tr("Notice", "নোটিশ") }
+        val msg = cfg.noticeMessage.ifBlank { return }
+        val b = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(msg)
+            .setPositiveButton(tr("OK", "ঠিক আছে"), null)
+        if (cfg.noticeButtonText.isNotBlank() &&
+            (cfg.noticeButtonUrl.startsWith("http://") || cfg.noticeButtonUrl.startsWith("https://"))
+        ) {
+            b.setNeutralButton(cfg.noticeButtonText) { _, _ ->
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(cfg.noticeButtonUrl))) }
+            }
+        }
+        b.show()
+    }
+
+    private fun logoutToLogin() {
+        FirebaseClient.clearSavedKey(this)
+        AudioPlayer.stop(this)
+        OverlayService.sendAction(this, OverlayService.ACTION_CLOSE)
+        redirectToLogin()
+    }
+
+    private fun redirectToLogin() {
+        val intent = Intent(this, LoginActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        }
+        startActivity(intent)
+        finish()
     }
 
     private fun toast(msg: String) {
